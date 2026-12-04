@@ -46,9 +46,10 @@ DEFAUT: dict = {
 
     "entree": {
         # "ouverture" : entrée à l'ouverture de la 3e bougie (juste après la clôture de la TS), SL au-delà de la TS.
-        # "choch"     : entrée « safe » : on attend sur l'unité ltf une cassure de structure (CHoCH) dans le sens
-        #               du CRT, après la clôture de la TS.
-        "mode": "choch",
+        # "choch"     : au marché, à la clôture de la bougie ltf qui casse la structure (CHoCH) dans le sens du CRT.
+        # "zone"      : safe entry du livre : après le CHoCH, ordre limite sur la zone ltf qui a fait la cassure,
+        #               SL à quelques pips au-delà. Le plus rentable au backtest.
+        "mode": "zone",
         # Mode zone : prix de l'ordre limite dans la zone ("proximal" = bord le plus proche, "milieu" = 50 %),
         # et durée de validité de l'ordre après la cassure, en bougies htf.
         "zone_entree": "proximal",
@@ -73,10 +74,15 @@ DEFAUT: dict = {
 
     "gestion": {
         "duree_max": 5,               # bougies htf maximum en position (sortie au prix ensuite)
+        # TP conseillé dans les signaux et utilisé pour le résumé du backtest :
+        # "tp1", "tp2", "tp3" (1re, 2e, 3e cible), "fin_range" (CRL / CRH) ou "echelle" (une part par cible).
+        "sortie": "tp3",
     },
 
     # Spread estimé par marché (unités de prix), compté dans le backtest et le R:R.
-    "spread": {"frxXAUUSD": 0.4},
+    # Marché absent de la liste : spread estimé à « spread_defaut_atr » fois l'ATR médian de l'unité d'entrée.
+    "spread": {"frxXAUUSD": 0.4, "cryBTCUSD": 20.0},
+    "spread_defaut_atr": 0.03,
 
     "backtest": {"jours": 730},
 

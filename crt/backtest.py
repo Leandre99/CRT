@@ -19,9 +19,9 @@ import pandas as pd
 
 from .config import charger, _fusion
 from .data import GRAN, lire_cache
-from .strategie import GESTIONS, ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, simuler
+from .strategie import GESTIONS, spread_pour, ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, en_killzone, simuler
 
-FILTRES = ("tendance", "premium_discount", "liquidite")
+FILTRES = ("tendance", "premium_discount", "liquidite", "session")
 
 
 def aligner(df: pd.DataFrame, unite: str) -> pd.DataFrame:
@@ -39,7 +39,7 @@ def trades(code: str, htf_u: str, ltf_u: str, p: dict, dossier: str = "data",
             donnees[u] = aligner(lire_cache(Path(dossier), code, u), u)
     htf, ltf = donnees[htf_u], donnees[ltf_u]
     ch, cl = ContexteHtf(htf, p), ContexteLtf(ltf, p, ltf_u)
-    spread = p["spread"].get(code, 0.0)
+    spread = spread_pour(code, p, cl)
     lignes = []
     for i in range(1, len(htf)):
         crt = detecter_crt(htf, i, p, ch.atr, htf_u)
@@ -49,11 +49,14 @@ def trades(code: str, htf_u: str, ltf_u: str, p: dict, dossier: str = "data",
         ent, raison = chercher_entree(crt, cl, p, spread)
         ligne = {"date_ts": pd.to_datetime(crt.epoch_ts, unit="s"), "sens": crt.nom_sens, "crh": crt.crh,
                  "crl": crt.crl, "ts": crt.ts_extreme, "raison": raison, "i_ts": i,
-                 **{k: conf[k] for k in FILTRES}}
+                 **{k: conf[k] for k in FILTRES if k in conf}}
         if ent is not None:
             ligne.update(date_entree=pd.to_datetime(ent.epoch, unit="s"), entree=ent.prix, sl=ent.sl,
-                         tp1=ent.tp1, tp2=ent.tp2, rr1=round(ent.rr1, 2), rr2=round(ent.rr2, 2))
+                         limite=ent.limite, session=en_killzone(ent.epoch),
+                         cibles=" / ".join(f"{n} {v:.2f}" for n, v in ent.cibles), rr=str(ent.rr))
             ligne.update(simuler(crt, ent, cl, p, spread))
+        else:
+            ligne["session"] = False
         lignes.append(ligne)
     return pd.DataFrame(lignes)
 
@@ -77,6 +80,8 @@ def resume(df: pd.DataFrame, filtres: tuple = ()) -> dict:
     if df.empty or "entree" not in df:
         return {"crt": int(len(df)), "entrees": 0}
     d = df[df["entree"].notna()]
+    if "declenche" in d:
+        d = d[d["declenche"] == True]  # noqa: E712  (ordres limites jamais déclenchés : pas de trade)
     for f in filtres:
         d = d[d[f]]
     out = {"crt": int(len(df) if not filtres else df[np.logical_and.reduce([df[f] for f in filtres])].shape[0]),
@@ -93,10 +98,10 @@ def resume(df: pd.DataFrame, filtres: tuple = ()) -> dict:
 # ------------------------------------------------------------------ comparaison de variantes
 VARIANTES_BASE = {
     "regle": ["cloture", "corps"],
-    "internes": [0, 3],
-    "entree": [("ouverture", "ts"), ("choch", "ltf"), ("choch", "ts")],
+    "internes": [0],
+    "entree": [("ouverture", "ts", ""), ("choch", "ltf", ""), ("zone", "ltf", "proximal"), ("zone", "ltf", "milieu")],
 }
-COMBOS_FILTRES = [(), ("tendance",), ("premium_discount",), ("liquidite",), ("tendance", "premium_discount")]
+COMBOS_FILTRES = [(), ("tendance",), ("session",), ("tendance", "session"), ("premium_discount",), ("liquidite",)]
 
 
 def variantes(code: str, setups: list[dict], base: dict, dossier: str = "data") -> pd.DataFrame:
@@ -104,16 +109,16 @@ def variantes(code: str, setups: list[dict], base: dict, dossier: str = "data") 
     cache: dict = {}
     for s in setups:
         donnees = cache.setdefault("d", {})
-        for regle, internes, (mode, sl) in itertools.product(*VARIANTES_BASE.values()):
+        for regle, internes, (mode, sl, ze) in itertools.product(*VARIANTES_BASE.values()):
             p = _fusion(base, {"crt": {"regle": regle, "bougies_internes_max": internes},
-                               "entree": {"mode": mode, "sl": sl}})
+                               "entree": {"mode": mode, "sl": sl, "zone_entree": ze or "proximal"}})
             df = trades(code, s["htf"], s["ltf"], p, dossier, donnees)
             for filtres in COMBOS_FILTRES:
                 r = resume(df, filtres)
                 for g in GESTIONS:
                     st = r.get(g, {})
                     lignes.append({"setup": f"{s['htf']}->{s['ltf']}", "regle": regle, "internes": internes,
-                                   "entree": mode, "sl": sl, "filtres": "+".join(filtres) or "aucun", "gestion": g,
+                                   "entree": mode + (f"-{ze}" if ze else ""), "sl": sl, "filtres": "+".join(filtres) or "aucun", "gestion": g,
                                    "crt": r["crt"], **st})
     return pd.DataFrame(lignes)
 

@@ -23,7 +23,7 @@ from crt import notifier
 from crt.backtest import aligner
 from crt.config import FICHIER, RACINE, charger
 from crt.data import GRAN, recentes, terminees
-from crt.strategie import ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, filtres_ok
+from crt.strategie import ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, filtres_ok, spread_pour
 
 ETAT = RACINE / "etat.json"
 NB_HTF, NB_LTF = 300, 600
@@ -49,13 +49,21 @@ def message_setup(nom: str, s: dict, crt, conf: dict) -> str:
             f"J'attends une cassure de structure en {s['ltf']} pour l'entrée.\n{ligne_confluences(conf)}")
 
 
-def message_entree(nom: str, s: dict, crt, ent, conf: dict) -> str:
+def message_entree(nom: str, s: dict, crt, ent, conf: dict, sortie: str = "tp3") -> str:
     icone = "🔴" if crt.sens < 0 else "🟢"
-    tp1 = (f"TP1 : {prix(ent.tp1)} (CRM) — R:R {ent.rr1:.1f}\n" if ent.tp1 != ent.tp2
-           else "TP1 : — (prix déjà au-delà du milieu du range)\n")
-    return (f"{icone} {crt.nom_sens} {nom} — CRT {s['htf']} / entrée {s['ltf']}\n"
-            f"Entrée : {prix(ent.prix)}\nSL : {prix(ent.sl)}\n{tp1}"
-            f"TP2 : {prix(ent.tp2)} ({'CRL' if crt.sens < 0 else 'CRH'}) — R:R {ent.rr2:.1f}\n{ligne_confluences(conf)}")
+    if ent.limite:
+        fin = time.strftime("%d/%m %Hh%M UTC", time.gmtime(ent.expire))
+        ligne = (f"Ordre LIMITE : {prix(ent.prix)} (retour sur la zone {prix(ent.zone[0])} – {prix(ent.zone[1])})\n"
+                 f"Valable jusqu'au {fin}, annulé si le prix atteint le CRM avant.\n")
+    else:
+        ligne = f"Entrée au marché : {prix(ent.prix)}\n"
+    conseil = {"tp1": 1, "tp2": 2, "tp3": 3}.get(sortie)
+    tps = []
+    for k, ((n, v), rr) in enumerate(zip(ent.cibles, ent.rr), start=1):
+        etoile = " ⭐" if (conseil and k == min(conseil, len(ent.cibles))) or (sortie == "fin_range" and n in ("CRL", "CRH")) else ""
+        tps.append(f"TP{k} : {prix(v)} ({n}) — R:R {rr:.1f}{etoile}")
+    return (f"{icone} {crt.nom_sens} {nom} — CRT {s['htf']} / entrée {s['ltf']}\n{ligne}SL : {prix(ent.sl)}\n"
+            + "\n".join(tps) + f"\n⭐ = sortie conseillée par le backtest\n{ligne_confluences(conf)}")
 
 
 def charger_etat() -> dict:
@@ -81,7 +89,6 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
     data = recentes(demandes)
     produits = []
     for nom, code in cfg["marches"].items():
-        spread = cfg["spread"].get(code, 0.0)
         for s in cfg["setups"]:
             hu, lu = s["htf"], s["ltf"]
             if (code, hu) not in data or (code, lu) not in data:
@@ -91,6 +98,7 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
             if len(htf) < 30 or len(ltf) < 30:
                 continue
             ch, cl = ContexteHtf(htf, cfg), ContexteLtf(ltf, cfg, lu)
+            spread = spread_pour(code, cfg, cl)
             # les TS encore « vivantes » : la dernière bougie htf terminée et celles dont la fenêtre court encore
             for i in range(max(1, len(htf) - 2 - cfg["entree"]["fenetre"]), len(htf)):
                 crt = detecter_crt(htf, i, cfg, ch.atr, hu)
@@ -112,7 +120,7 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
                     continue
                 envoyes[f"{cle}|entree"] = maintenant
                 recente = maintenant - (ent.epoch + GRAN[lu]) < 2 * GRAN[lu]   # pas d'entrée périmée
-                msg = message_entree(nom, s, crt, ent, conf)
+                msg = message_entree(nom, s, crt, ent, conf, cfg["gestion"]["sortie"])
                 produits.append(msg)
                 if envoyer and not premier and recente:
                     _envoyer_graphique(cfg, ltf, crt, ent, msg, f"{crt.nom_sens} {nom} — CRT {hu} / entrée {lu}")

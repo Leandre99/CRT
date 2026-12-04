@@ -35,6 +35,7 @@ class Crt:
     epoch_ts: int
     unite: str
     confluences: dict = field(default_factory=dict)
+    cible_htf: float | None = None     # liquidité htf au-delà du range (TP lointain), remplie par confluences()
 
     @property
     def nom_sens(self) -> str:
@@ -53,13 +54,22 @@ class Crt:
 class Entree:
     prix: float
     sl: float
-    tp1: float
-    tp2: float
-    i: int                     # indice de la bougie ltf d'entrée (entrée à sa clôture, ou à son ouverture en mode ouverture)
+    cibles: list                 # [(nom, prix)] du TP le plus proche au plus loin
+    i: int                       # indice ltf de la bougie du signal (cassure de structure, ou ouverture de la bougie 3)
     epoch: int
-    a_la_cloture: bool
-    rr1: float
-    rr2: float
+    limite: bool = False         # True : ordre limite sur la zone (à placer) ; False : entrée au marché
+    a_la_cloture: bool = True    # entrée au marché à la clôture de la bougie i (sinon à son ouverture)
+    expire: int | None = None    # ordre limite annulé après cet epoch
+    zone: tuple | None = None    # (bas, haut) de la zone d'entrée ltf
+    rr: list = field(default_factory=list)   # R:R de chaque cible
+
+    @property
+    def tp1(self) -> float:
+        return self.cibles[0][1]
+
+    @property
+    def tp2(self) -> float:
+        return self.cibles[-1][1]
 
     def dict(self) -> dict:
         return asdict(self)
@@ -124,6 +134,15 @@ def confluences(crt: Crt, ctx: ContexteHtf) -> dict:
     else:
         bas = ctx.df["low"].to_numpy()
         pris = [k for k in c if crt.i_ref - ctx.retro <= k < crt.i_ref and crt.ts_extreme < bas[k] <= crt.crl]
+    # liquidité htf au-delà du range : le plus proche des anciens creux (vente) / sommets (achat) déjà confirmés
+    if crt.sens < 0:
+        lows = ctx.df["low"].to_numpy()
+        au_dela = [lows[k] for k in c if crt.i_ref - ctx.retro <= k < crt.i_ref and lows[k] < crt.crl]
+        crt.cible_htf = float(max(au_dela)) if au_dela else None
+    else:
+        highs = ctx.df["high"].to_numpy()
+        au_dela = [highs[k] for k in s if crt.i_ref - ctx.retro <= k < crt.i_ref and highs[k] > crt.crh]
+        crt.cible_htf = float(min(au_dela)) if au_dela else None
     return {
         "tendance": t == crt.sens,                                   # on trade dans le sens de la tendance htf
         "premium_discount": pos is not None and (pos > 0.5 if crt.sens < 0 else pos < 0.5),
@@ -138,6 +157,14 @@ def filtres_ok(conf: dict, obligatoires: list[str]) -> bool:
 
 
 # ------------------------------------------------------------------ 2. entrée
+KILLZONES_UTC = ((7, 10), (12, 15))          # ouverture de Londres, ouverture de New York (heures UTC, approximatives)
+
+
+def en_killzone(epoch: int) -> bool:
+    h = (int(epoch) // 3600) % 24
+    return any(a <= h < b for a, b in KILLZONES_UTC)
+
+
 class ContexteLtf:
     def __init__(self, ltf: pd.DataFrame, p: dict, unite: str):
         self.df = ltf
@@ -149,41 +176,72 @@ class ContexteLtf:
         self.o, self.h, self.l, self.c = (ltf[k].to_numpy() for k in ("open", "high", "low", "close"))
 
 
+def spread_pour(code: str, p: dict, ltf: ContexteLtf) -> float:
+    """Spread du marché : valeur de config, sinon une fraction de l'ATR médian de l'unité d'entrée."""
+    if code in p["spread"]:
+        return float(p["spread"][code])
+    return float(p.get("spread_defaut_atr", 0.0) * np.nanmedian(ltf.atr.to_numpy()[-500:]))
+
+
+def _cibles(crt: Crt, prix: float, risque: float, liq: float | None, ltf_u: str) -> list:
+    """TP posés sur des niveaux du graphique, du plus proche au plus loin, au-delà du prix d'entrée."""
+    s = crt.sens
+    fin = "CRL" if s < 0 else "CRH"
+    brutes = [(f"liquidité {ltf_u}", liq), ("CRM", crt.crm), (fin, crt.tp2),
+              (f"liquidité {crt.unite}", crt.cible_htf)]
+    out = []
+    for nom, niv in sorted(((n, v) for n, v in brutes if v is not None and (v - prix) * s > 0),
+                           key=lambda x: (x[1] - prix) * s):
+        if out and abs(niv - out[-1][1]) < 0.15 * risque:      # deux niveaux presque confondus : on garde le plus loin
+            out[-1] = (nom if nom in ("CRM", fin) else out[-1][0], niv)
+            continue
+        out.append((nom, float(niv)))
+    return out
+
+
 def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) -> tuple[Entree | None, str]:
     """Entrée pour ce CRT sur l'unité ltf (seulement les bougies ltf terminées présentes dans ltf.df).
-    Renvoie (entrée, "ok") ou (None, raison) : "attente" si la fenêtre n'est pas finie, sinon la raison du refus."""
+    Renvoie (entrée, "ok") ou (None, raison) : "attente" si la fenêtre n'est pas finie, sinon la raison du refus.
+
+    Modes (config entree.mode) :
+      ouverture : au marché à l'ouverture de la bougie 3, SL au-delà de la mèche de la TS (PDF CRT page 7) ;
+      choch     : au marché à la clôture de la bougie qui casse la structure ltf, SL au-dessus du sommet de la jambe ;
+      zone      : safe entry du livre : après la cassure, ordre limite sur la zone ltf (bougie qui a manipulé / pris la
+                  liquidité au sommet de la jambe), SL à quelques pips au-delà de la zone."""
     pe = p["entree"]
     g = GRAN[crt.unite]
+    ratio = max(1, g // GRAN[ltf.unite])
     debut = crt.epoch_ts + g                                # clôture de la TS = ouverture de la bougie 3
     e = ltf.epochs
     i_debut = int(np.searchsorted(e, debut))
     # Fenêtre comptée en bougies ltf réellement cotées (les week-ends et jours fériés ne la vident pas).
-    i_fin = i_debut + pe["fenetre"] * max(1, g // GRAN[ltf.unite]) - 1
+    i_fin = i_debut + pe["fenetre"] * ratio - 1
     if i_debut >= len(e):
         return None, "attente"
     s = crt.sens
     marge = pe["marge_sl_atr"] * float(ltf.atr.iloc[max(0, i_debut - 1)])
 
-    def valider(prix: float, sl: float, i: int, cloture: bool) -> tuple[Entree | None, str]:
+    def valider(prix, sl, i, liq=None, **kw) -> tuple[Entree | None, str]:
         if (crt.tp2 - prix) * s <= 0:                       # le prix a déjà fait tout le chemin : trop tard
             return None, "rate"
-        # Le prix a déjà dépassé le milieu du range (TS qui clôture loin dans le range) : pas de TP1, TP2 seul.
-        tp1 = crt.tp1 if (crt.tp1 - prix) * s > 0 else crt.tp2
         risque = (prix - sl) * s
         if not risque > 0:
             return None, "sl_invalide"
-        rr1 = ((tp1 - prix) * s - spread) / (risque + spread)
-        rr2 = ((crt.tp2 - prix) * s - spread) / (risque + spread)
-        if rr2 < pe["rr_min"]:
+        cibles = _cibles(crt, prix, risque, liq, ltf.unite)
+        rr = [((v - prix) * s - spread) / (risque + spread) for _, v in cibles]
+        rr_fin = ((crt.tp2 - prix) * s - spread) / (risque + spread)
+        if rr_fin < pe["rr_min"]:
             return None, "rr_faible"
-        return Entree(prix=float(prix), sl=float(sl), tp1=tp1, tp2=crt.tp2, i=i, epoch=int(e[i]),
-                      a_la_cloture=cloture, rr1=float(rr1), rr2=float(rr2)), "ok"
+        return Entree(prix=float(prix), sl=float(sl), cibles=cibles, i=i, epoch=int(e[i]),
+                      rr=[round(float(x), 2) for x in rr], **kw), "ok"
 
     if pe["mode"] == "ouverture":
-        return valider(ltf.o[i_debut], crt.ts_extreme - s * marge, i_debut, False)
+        return valider(ltf.o[i_debut], crt.ts_extreme + (marge if s < 0 else -marge), i_debut,
+                       a_la_cloture=False)
 
-    # mode choch : structure ltf depuis un peu avant la TS
-    i0 = max(0, int(np.searchsorted(e, crt.epoch_ts)) - pe["retro_ltf"])
+    # modes choch et zone : structure ltf depuis un peu avant la TS
+    retro = pe["retro_ltf"] or max(12, ratio // 2)
+    i0 = max(0, int(np.searchsorted(e, crt.epoch_ts)) - retro)
     n = ltf.n
     dern_cre = dern_som = None                              # indices des derniers creux / sommets ltf confirmés
     for t in range(i0, min(i_fin, len(e) - 1) + 1):
@@ -195,7 +253,7 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
                 dern_cre = j
         if t < i_debut:
             continue
-        # le prix repasse au-delà de la mèche de la TS : CRT invalidé ; il atteint le TP2 sans nous : raté
+        # le prix repasse au-delà de la mèche de la TS : CRT invalidé ; il atteint le bout du range sans nous : raté
         if (ltf.h[t] > crt.ts_extreme) if s < 0 else (ltf.l[t] < crt.ts_extreme):
             return None, "invalide"
         if (ltf.l[t] <= crt.tp2) if s < 0 else (ltf.h[t] >= crt.tp2):
@@ -204,62 +262,99 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
         niveau = dern_cre if s < 0 else dern_som
         if niveau is None:
             continue
-        casse = ltf.c[t] < ltf.l[niveau] if s < 0 else ltf.c[t] > ltf.h[niveau]
-        if not casse:
+        if not (ltf.c[t] < ltf.l[niveau] if s < 0 else ltf.c[t] > ltf.h[niveau]):
             continue
-        if pe["sl"] == "ts":
-            sl = crt.ts_extreme
+        # jambe de la cassure : du dernier sommet (vente) / creux (achat) jusqu'à la bougie de cassure
+        ref = dern_som if s < 0 else dern_cre
+        k0 = ref if ref is not None and ref <= t else i0
+        if s < 0:
+            k_ext = k0 + int(np.argmax(ltf.h[k0:t + 1]))
+            sl_base, liq = ltf.h[k_ext], float(ltf.l[k_ext:t + 1].min())
         else:
-            ref = dern_som if s < 0 else dern_cre             # dernier sommet (vente) / creux (achat) avant la cassure
-            k0 = ref if ref is not None else i0
-            sl = ltf.h[k0:t + 1].max() if s < 0 else ltf.l[k0:t + 1].min()
-        return valider(ltf.c[t], sl + marge if s < 0 else sl - marge, t, True)
-    # aucune cassure : fenêtre terminée, ou encore en cours (bot en direct)
+            k_ext = k0 + int(np.argmin(ltf.l[k0:t + 1]))
+            sl_base, liq = ltf.l[k_ext], float(ltf.h[k_ext:t + 1].max())
+        sl = (crt.ts_extreme if pe["sl"] == "ts" else sl_base) + (marge if s < 0 else -marge)
+        if pe["mode"] == "choch":
+            return valider(ltf.c[t], sl, t)
+        # zone : la dernière bougie de sens contraire au trade autour de l'extrême de la jambe (order block / MMZ)
+        zc = k_ext
+        for k in range(k_ext, max(k0, k_ext - 3) - 1, -1):
+            if (ltf.c[k] > ltf.o[k]) if s < 0 else (ltf.c[k] < ltf.o[k]):
+                zc = k
+                break
+        zone = (float(ltf.l[zc]), float(sl_base)) if s < 0 else (float(sl_base), float(ltf.h[zc]))
+        proximal = zone[0] if s < 0 else zone[1]
+        prix = proximal if pe["zone_entree"] == "proximal" else (zone[0] + zone[1]) / 2
+        if (prix - ltf.c[t]) * s >= 0:                       # la zone n'est pas meilleure que le prix actuel : au marché
+            return valider(ltf.c[t], sl, t, liq=None, zone=zone)
+        return valider(prix, sl, t, liq=liq, limite=True, zone=zone,
+                       expire=int(e[t]) + GRAN[ltf.unite] + pe["validite_zone"] * g)
     return (None, "pas_de_choch") if i_fin <= len(e) - 1 else (None, "attente")
 
 
 # ------------------------------------------------------------------ simulation d'un trade (backtest)
-GESTIONS = ("tp1", "tp2", "partiel")
+GESTIONS = ("tp1", "tp2", "tp3", "fin_range", "echelle")
 
 
 def simuler(crt: Crt, ent: Entree, ltf: ContexteLtf, p: dict, spread: float = 0.0) -> dict:
-    """Résultat en R (1 R = distance entrée -> SL, spread compris) pour 3 gestions :
-    tp1 : tout au TP1 ; tp2 : tout au TP2 ; partiel : moitié au TP1, SL au prix d'entrée, reste au TP2.
-    Si le SL et un TP sont touchés dans la même bougie, on compte le SL (prudent). Sortie au prix après duree_max."""
+    """Résultat en R (1 R = distance entrée -> SL, spread compris) pour plusieurs gestions :
+      tp1 / tp2 / tp3 : tout fermé à la 1re / 2e / 3e cible (la dernière s'il y en a moins) ;
+      fin_range       : tout fermé au bout du range (CRL / CRH, le TP2 du PDF) ;
+      echelle         : une part par cible (3 au plus), SL au prix d'entrée dès la première atteinte.
+    Ordre limite : déclenché si le prix revient sur la zone avant l'expiration et avant d'avoir atteint la 1re cible.
+    Si le SL et une cible sont touchés dans la même bougie, on compte le SL (prudent)."""
     s = crt.sens
-    risque = (ent.prix - ent.sl) * s + spread
+    e = ltf.epochs
+    contre = (lambda t, x: ltf.h[t] >= x) if s < 0 else (lambda t, x: ltf.l[t] <= x)   # prix contre nous
+    pour = (lambda t, x: ltf.l[t] <= x) if s < 0 else (lambda t, x: ltf.h[t] >= x)     # prix pour nous
     debut = ent.i + 1 if ent.a_la_cloture else ent.i
-    fin_epoch = ent.epoch + p["gestion"]["duree_max"] * GRAN[crt.unite]
-    i_fin = min(len(ltf.epochs) - 1, int(np.searchsorted(ltf.epochs, fin_epoch)))
+    if ent.limite:
+        f = None
+        # l'ordre est annulé si le prix atteint le milieu du range (CRM) sans revenir sur la zone, ou à l'expiration
+        annul = next((v for n, v in ent.cibles if not n.startswith("liquidité")), ent.tp1)
+        for t in range(ent.i + 1, len(e)):
+            if e[t] >= ent.expire or pour(t, annul):
+                break
+            if contre(t, ent.prix):
+                f = t
+                break
+        if f is None:
+            fini = len(e) and (e[-1] >= ent.expire or pour(len(e) - 1, annul))
+            return {"declenche": False} if fini else {"declenche": None}
+        if contre(f, ent.sl):                                   # zone et SL dans la même bougie
+            return {"declenche": True, **{g: -1.0 for g in GESTIONS}}
+        debut = f + 1
+    risque = (ent.prix - ent.sl) * s + spread
+    fin_epoch = int(e[debut - 1]) + p["gestion"]["duree_max"] * GRAN[crt.unite]
+    i_fin = min(len(e) - 1, int(np.searchsorted(e, fin_epoch)))
     gain = lambda prix: ((prix - ent.prix) * s - spread) / risque   # noqa: E731
+    niv = [v for _, v in ent.cibles]
+    fin_nom = "CRL" if s < 0 else "CRH"
+    i_range = next((k for k, (nom, _) in enumerate(ent.cibles) if nom == fin_nom), len(niv) - 1)
+    plans = {f"tp{k}": [(niv[min(k, len(niv)) - 1], 1.0)] for k in (1, 2, 3)}
+    plans["fin_range"] = [(niv[i_range], 1.0)]
+    m = min(3, len(niv))
+    plans["echelle"] = [(niv[k], 1.0 / m) for k in range(m)]
 
-    res = {}
-    for gest in GESTIONS:
-        reste, total, sl, tp1_fait, sortie = 1.0, 0.0, ent.sl, False, None
+    res = {"declenche": True}
+    for gest, sorties in plans.items():
+        reste, total, sl, k, sortie = 1.0, 0.0, ent.sl, 0, None
         for t in range(debut, i_fin + 1):
-            hh, ll = ltf.h[t], ltf.l[t]
-            touche = (lambda x: hh >= x) if s < 0 else (lambda x: ll <= x)      # prix contre nous
-            atteint = (lambda x: ll <= x) if s < 0 else (lambda x: hh >= x)     # prix pour nous
-            if touche(sl):
+            if contre(t, sl):
                 total += reste * gain(sl)
-                reste, sortie = 0.0, "sl" if not tp1_fait else "be"
+                reste, sortie = 0.0, "sl" if k == 0 else "be"
                 break
-            if gest == "tp1" and atteint(ent.tp1):
-                total, reste, sortie = gain(ent.tp1), 0.0, "tp1"
+            while k < len(sorties) and pour(t, sorties[k][0]):
+                total += sorties[k][1] * gain(sorties[k][0])
+                reste -= sorties[k][1]
+                k += 1
+                if gest == "echelle":
+                    sl = ent.prix                                # SL au prix d'entrée après la 1re cible
+            if k == len(sorties):
+                reste, sortie = 0.0, f"cible{k}"
                 break
-            if gest == "tp2" and atteint(ent.tp2):
-                total, reste, sortie = gain(ent.tp2), 0.0, "tp2"
-                break
-            if gest == "partiel":
-                if not tp1_fait and atteint(ent.tp1):
-                    total += 0.5 * gain(ent.tp1)
-                    reste, tp1_fait, sl = 0.5, True, ent.prix
-                if tp1_fait and atteint(ent.tp2):
-                    total += 0.5 * gain(ent.tp2)
-                    reste, sortie = 0.0, "tp2"
-                    break
-        if reste > 0:
-            if sortie is None and i_fin >= len(ltf.epochs) - 1 and ltf.epochs[-1] < fin_epoch:
+        if reste > 1e-9:
+            if i_fin >= len(e) - 1 and e[-1] < fin_epoch:
                 res[gest] = None                                # pas encore fini (fin des données)
                 continue
             total += reste * gain(ltf.c[i_fin])

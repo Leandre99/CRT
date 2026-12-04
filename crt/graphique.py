@@ -55,17 +55,24 @@ def dessiner(ltf: pd.DataFrame, crt, entree=None, titre: str = "", fichier: str 
         ax.add_patch(Rectangle((i - 0.35, bas), 0.7, max(haut - bas, 1e-9), facecolor=coul, edgecolor="#222",
                                lw=0.8, zorder=3))
 
-    # position : risque rouge, objectif bleu
+    # position : zone d'entrée, risque rouge, objectif bleu jusqu'à la dernière cible, une ligne par TP
     if entree is not None:
         xe = entree.i - a + (1 if entree.a_la_cloture else 0) - 0.5
         larg = len(d) - 0.5 - xe
+        if entree.zone is not None:
+            ax.add_patch(Rectangle((xe - 3, entree.zone[0]), larg + 3, entree.zone[1] - entree.zone[0],
+                                   facecolor="none", edgecolor=ROSE_FONCE, lw=1, ls=":"))
         ax.add_patch(Rectangle((xe, min(entree.prix, entree.sl)), larg, abs(entree.sl - entree.prix),
                                color=ROSE_FONCE, alpha=0.25, lw=0))
         ax.add_patch(Rectangle((xe, min(entree.prix, entree.tp2)), larg, abs(entree.tp2 - entree.prix),
-                               color=BLEU, alpha=0.6, lw=0))
+                               color=BLEU, alpha=0.5, lw=0))
         ax.plot([xe, len(d) - 0.5], [entree.prix, entree.prix], color="#333", lw=1)
+        for k, (nom, v) in enumerate(entree.cibles, start=1):
+            ax.plot([xe, len(d) - 0.5], [v, v], color="#2b7a99", lw=0.7, ls=":")
+            ax.text(xe, v, f" TP{k} {v:.2f}", fontsize=7.5, va="center", color="#2b7a99")
         ax.text(xe, entree.sl, f" SL {entree.sl:.2f}", fontsize=8, va="bottom" if crt.sens < 0 else "top")
-        ax.text(xe, entree.prix, f" Entrée {entree.prix:.2f}", fontsize=8, va="bottom")
+        ax.text(xe, entree.prix, f" {'Limite' if entree.limite else 'Entrée'} {entree.prix:.2f}", fontsize=8,
+                va="bottom" if crt.sens > 0 else "top")
 
     ticks = np.linspace(0, len(d) - 1, min(8, len(d))).astype(int)
     ax.set_xticks(ticks)
@@ -89,14 +96,17 @@ def dessiner_trades(df: pd.DataFrame, code: str, htf_u: str, ltf_u: str, p: dict
     """Dessine les n derniers trades d'un backtest (pour vérifier à l'œil les CRT détectés)."""
     from .backtest import aligner
     from .data import lire_cache
-    from .strategie import ContexteHtf, ContexteLtf, chercher_entree, detecter_crt
+    from .strategie import ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, spread_pour
 
     htf = aligner(lire_cache(Path(dossier), code, htf_u), htf_u)
     ltf = aligner(lire_cache(Path(dossier), code, ltf_u), ltf_u)
     ch, cl = ContexteHtf(htf, p), ContexteLtf(ltf, p, ltf_u)
     for _, r in df[df["entree"].notna()].tail(n).iterrows():
         crt = detecter_crt(htf, int(r["i_ts"]), p, ch.atr, htf_u)
-        ent, _ = chercher_entree(crt, cl, p, p["spread"].get(code, 0.0))
-        res = r.get("tp2", float("nan"))
-        titre = f"{crt.nom_sens} {code} — CRT {htf_u} / entrée {ltf_u} — {r['date_entree']:%d/%m/%Y %Hh} — TP2 : {res:+.2f} R"
+        confluences(crt, ch)
+        ent, _ = chercher_entree(crt, cl, p, spread_pour(code, p, cl))
+        g = p["gestion"]["sortie"]
+        res = r.get(g, float("nan"))
+        etat = "non déclenché" if r.get("declenche") is False else f"{g} : {res:+.2f} R"
+        titre = f"{crt.nom_sens} {code} — CRT {htf_u} / entrée {ltf_u} — {r['date_entree']:%d/%m/%Y %Hh} — {etat}"
         dessiner(ltf, crt, ent, titre, Path(sortie) / f"{code}_{htf_u}_{ltf_u}_{r['date_entree']:%Y%m%d_%H}.png")

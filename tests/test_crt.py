@@ -97,12 +97,30 @@ class EntreeEtSimulation(unittest.TestCase):
                  (105.5, 106, 102, 102.5), (102.5, 103, 99, 99.5)] + [(99.5, 100, 95, 96)] * 19
         ltf = bougies(ts + apres, g=H1, t0=t0 + D1 - 0)
         ltf["epoch"] = t0 + D1 + np.arange(len(ltf)) * H1
-        p = _fusion(P, {"entree": {"rr_min": 0.0}})
+        p = _fusion(P, {"entree": {"rr_min": 0.0, "mode": "choch"}})
         ent, raison = chercher_entree(self._crt(t0), ContexteLtf(ltf, p, "H1"), p)
         self.assertEqual(raison, "ok", raison)
         self.assertLess(ent.prix, 105)                     # entrée à la clôture de la bougie de cassure
         self.assertGreater(ent.sl, ent.prix)
-        self.assertEqual((ent.tp1, ent.tp2), (100, 90))
+        self.assertEqual([n for n, _ in ent.cibles][-2:], ["CRM", "CRL"])
+        self.assertEqual((ent.cibles[-2][1], ent.cibles[-1][1]), (100, 90))
+        self.assertFalse(ent.limite)
+
+    def test_entree_zone_ordre_limite(self):
+        t0 = 1_700_006_400 - 1_700_006_400 % D1
+        ts = [(105, 107, 104, 106)] * 6 + [(106, 108, 105, 107), (107, 113, 106, 108), (108, 109, 104, 105),
+                                           (105, 106, 103, 104)] + [(104, 106, 103.5, 105)] * 14
+        apres = [(105, 108, 104.5, 107), (107, 108.5, 106, 106.5), (106.5, 107, 105, 105.5),
+                 (105.5, 106, 102, 102.5), (102.5, 103, 99, 99.5)] + [(99.5, 100, 95, 96)] * 19
+        ltf = bougies(ts + apres, g=H1)
+        ltf["epoch"] = t0 + D1 + np.arange(len(ltf)) * H1
+        p = _fusion(P, {"entree": {"rr_min": 0.0, "mode": "zone"}})
+        ent, raison = chercher_entree(self._crt(t0), ContexteLtf(ltf, p, "H1"), p)
+        self.assertEqual(raison, "ok", raison)
+        self.assertTrue(ent.limite)
+        self.assertGreater(ent.prix, 103)                 # ordre au-dessus du prix de la cassure (meilleur prix de vente)
+        self.assertGreater(ent.sl, ent.zone[1] - 1e-9)    # SL au-delà de la zone
+        self.assertIsNotNone(ent.expire)
 
     def test_invalide_si_le_prix_repasse_la_meche(self):
         t0 = 1_700_006_400 - 1_700_006_400 % D1
@@ -112,19 +130,26 @@ class EntreeEtSimulation(unittest.TestCase):
         ent, raison = chercher_entree(self._crt(t0), ContexteLtf(ltf, P, "H1"), P)
         self.assertEqual((ent, raison), (None, "invalide"))
 
-    def test_simulation_sl_prioritaire_et_partiel(self):
-        t0 = 0
-        ltf = bougies([(105, 105, 105, 105), (105, 106, 99, 100), (100, 101, 89, 90)], g=H1, t0=t0)
+    def test_simulation_cibles_et_echelle(self):
+        ltf = bougies([(105, 105, 105, 105), (105, 106, 99, 100), (100, 101, 89, 90)], g=H1, t0=0)
         cl = ContexteLtf(ltf, P, "H1")
         crt = self._crt(-D1 * 2)
-        ent = Entree(prix=105, sl=107, tp1=100, tp2=90, i=0, epoch=0, a_la_cloture=True, rr1=2.5, rr2=7.5)
+        ent = Entree(prix=105, sl=107, cibles=[("CRM", 100.0), ("CRL", 90.0)], i=0, epoch=0, rr=[2.5, 7.5])
         r = simuler(crt, ent, cl, P, spread=0.0)
         self.assertAlmostEqual(r["tp1"], 2.5)
         self.assertAlmostEqual(r["tp2"], 7.5)
-        self.assertAlmostEqual(r["partiel"], 0.5 * 2.5 + 0.5 * 7.5)
-        ltf2 = bougies([(105, 105, 105, 105), (105, 108, 99, 100)], g=H1, t0=t0)     # SL et TP1 même bougie
-        r2 = simuler(crt, ent, ContexteLtf(ltf2, P, "H1"), P)
-        self.assertEqual(r2["tp1"], -1.0)
+        self.assertAlmostEqual(r["tp3"], 7.5)                  # moins de 3 cibles : la dernière
+        self.assertAlmostEqual(r["fin_range"], 7.5)
+        self.assertAlmostEqual(r["echelle"], 0.5 * 2.5 + 0.5 * 7.5)
+        ltf2 = bougies([(105, 105, 105, 105), (105, 108, 99, 100)], g=H1, t0=0)     # SL et TP1 même bougie
+        self.assertEqual(simuler(crt, ent, ContexteLtf(ltf2, P, "H1"), P)["tp1"], -1.0)
+
+    def test_ordre_limite_non_declenche(self):
+        ltf = bougies([(100, 100, 100, 100), (100, 101, 97, 98), (98, 99, 95, 96)], g=H1, t0=0)
+        crt = self._crt(-D1 * 2)
+        ent = Entree(prix=103, sl=104, cibles=[("CRM", 100.0), ("CRL", 90.0)], i=0, epoch=0, limite=True,
+                     expire=10 * H1, zone=(103, 104), rr=[3.0, 13.0])
+        self.assertEqual(simuler(crt, ent, ContexteLtf(ltf, P, "H1"), P), {"declenche": False})
 
 
 class Donnees(unittest.TestCase):
