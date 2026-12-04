@@ -24,7 +24,7 @@ permissions:
 jobs:
   telecharger:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -33,7 +33,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Téléchargement
-        run: python -m crt.telecharger --jours "${{ inputs.jours || '730' }}" --unites D1 H4 H1 M15 --dossier /tmp/data
+        run: python -m crt.telecharger --jours "${{ inputs.jours || '730' }}" --unites D1 H4 H1 M15 M5 --dossier /tmp/data
       - name: Envoi sur la branche donnees
         run: |
           git config user.name "github-actions[bot]"

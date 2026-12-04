@@ -20,7 +20,7 @@ def main() -> None:
     cfg = charger()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--jours", type=int, default=cfg["backtest"]["jours"])
-    ap.add_argument("--unites", nargs="+", default=["D1", "H4", "H1", "M15"])
+    ap.add_argument("--unites", nargs="+", default=["D1", "H4", "H1", "M15", "M5"])
     ap.add_argument("--dossier", default="data")
     a = ap.parse_args()
     depuis = int(time.time()) - a.jours * 86400
