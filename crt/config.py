@@ -14,8 +14,16 @@ RACINE = Path(__file__).resolve().parent.parent
 FICHIER = RACINE / "config.json"
 
 DEFAUT: dict = {
-    # nom affiché -> code Deriv
-    "marches": {"Or": "frxXAUUSD"},
+    # nom affiché -> code Deriv (les marchés de Trenbot + le Bitcoin)
+    "marches": {
+        "Or": "frxXAUUSD",
+        "BTC/USD": "cryBTCUSD",
+        "Step Index": "stpRNG",
+        "Volatility 10": "R_10", "Volatility 25": "R_25", "Volatility 50": "R_50", "Volatility 75": "R_75",
+        "Volatility 100": "R_100",
+        "Volatility 10 (1s)": "1HZ10V", "Volatility 15 (1s)": "1HZ15V", "Volatility 25 (1s)": "1HZ25V",
+        "Volatility 50 (1s)": "1HZ50V", "Volatility 75 (1s)": "1HZ75V", "Volatility 100 (1s)": "1HZ100V",
+    },
 
     # Couples surveillés : le CRT se lit sur « htf », l'entrée se fait sur « ltf ».
     # Correspondance du PDF CRT (page 10 « Processus HTF to LTF ») : CRT Daily -> entrée 1h (ou 30m),
@@ -41,11 +49,15 @@ DEFAUT: dict = {
         # "choch"     : entrée « safe » : on attend sur l'unité ltf une cassure de structure (CHoCH) dans le sens
         #               du CRT, après la clôture de la TS.
         "mode": "choch",
+        # Mode zone : prix de l'ordre limite dans la zone ("proximal" = bord le plus proche, "milieu" = 50 %),
+        # et durée de validité de l'ordre après la cassure, en bougies htf.
+        "zone_entree": "proximal",
+        "validite_zone": 1,
         # SL en mode choch : "ltf" = au-dessus du dernier sommet ltf (ou sous le dernier creux) avant la cassure,
         # "ts" = au-delà de la mèche de la TS (plus large).
         "sl": "ltf",
         "pivot_ltf": 2,               # un sommet ltf est confirmé par N bougies plus basses de chaque côté
-        "retro_ltf": 12,              # bougies ltf regardées avant la TS pour trouver la structure
+        "retro_ltf": None,            # bougies ltf regardées avant la TS (None : une demi-bougie htf, 12 minimum)
         "fenetre": 1,                 # l'entrée doit arriver dans les N bougies htf qui suivent la TS
         "rr_min": 1.0,                # R:R minimal jusqu'au TP2 (sinon pas de signal)
         "marge_sl_atr": 0.05,         # marge ajoutée au SL, en ATR ltf
