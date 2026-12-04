@@ -1,0 +1,48 @@
+# Télécharge l'historique Deriv (marchés de config) et le range sur la branche « donnees », pour le backtest.
+# Lancement : Actions > donnees > Run workflow (ou automatiquement chaque lundi).
+name: donnees
+
+on:
+  workflow_dispatch:
+    inputs:
+      jours:
+        description: "Nombre de jours d'historique"
+        default: "730"
+  schedule:
+    - cron: "17 3 * * 1"
+  push:
+    branches: [main]
+    paths: [".github/workflows/donnees.yml", "crt/data.py", "crt/telecharger.py"]
+
+concurrency:
+  group: donnees
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  telecharger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Téléchargement
+        run: python -m crt.telecharger --jours "${{ inputs.jours || '730' }}" --unites D1 H4 H1 M15 --dossier /tmp/data
+      - name: Envoi sur la branche donnees
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin donnees || true
+          git switch --orphan donnees-tmp
+          git rm -rf --quiet . || true
+          rm -rf crt tests scripts .github
+          mkdir -p data && cp /tmp/data/*.csv data/
+          git add -f data
+          git commit -q -m "Données Deriv du $(date -u +%F)"
+          git push -f origin HEAD:donnees

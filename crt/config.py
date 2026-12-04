@@ -1,0 +1,90 @@
+"""Réglages : valeurs par défaut ci-dessous, remplacées par config.json (à la racine du projet) s'il existe.
+
+Seules les clés présentes dans config.json changent : le reste garde sa valeur par défaut.
+Les secrets Telegram viennent de config.json ou des variables d'environnement TELEGRAM_TOKEN / TELEGRAM_CHAT_ID.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+FICHIER = RACINE / "config.json"
+
+DEFAUT: dict = {
+    # nom affiché -> code Deriv
+    "marches": {"Or": "frxXAUUSD"},
+
+    # Couples surveillés : le CRT se lit sur « htf », l'entrée se fait sur « ltf ».
+    # D1 -> H4 : le combo préféré du PDF (le Daily donne le biais, le 4H l'entrée).
+    "setups": [{"htf": "D1", "ltf": "H4"}, {"htf": "H4", "ltf": "H1"}],
+
+    "crt": {
+        # "cloture" : la clôture de la bougie qui balaie (TS) revient dans le range de la bougie de référence.
+        # "corps"   : tout le corps de la TS (ouverture et clôture) est dans le range (plus strict).
+        "regle": "cloture",
+        # Nombre de bougies « internes » tolérées entre la bougie de référence et la TS (types de CRT du PDF,
+        # page 21 : une grande bougie, quelques petites bougies dedans, puis le balayage). 0 = CRT à 2 bougies.
+        "bougies_internes_max": 0,
+        # Range minimal de la bougie de référence, en ATR 14 de l'unité htf (0 = aucun minimum).
+        "range_min_atr": 0.0,
+    },
+
+    "entree": {
+        # "ouverture" : entrée à l'ouverture de la 3e bougie (juste après la clôture de la TS), SL au-delà de la TS.
+        # "choch"     : entrée « safe » : on attend sur l'unité ltf une cassure de structure (CHoCH) dans le sens
+        #               du CRT, après la clôture de la TS.
+        "mode": "choch",
+        # SL en mode choch : "ltf" = au-dessus du dernier sommet ltf (ou sous le dernier creux) avant la cassure,
+        # "ts" = au-delà de la mèche de la TS (plus large).
+        "sl": "ltf",
+        "pivot_ltf": 2,               # un sommet ltf est confirmé par N bougies plus basses de chaque côté
+        "retro_ltf": 12,              # bougies ltf regardées avant la TS pour trouver la structure
+        "fenetre": 1,                 # l'entrée doit arriver dans les N bougies htf qui suivent la TS
+        "rr_min": 1.0,                # R:R minimal jusqu'au TP2 (sinon pas de signal)
+        "marge_sl_atr": 0.05,         # marge ajoutée au SL, en ATR ltf
+    },
+
+    # Confluences (livre « Money Maker » et PDF CRT). Calculées et affichées dans chaque signal ;
+    # celles listées dans « obligatoires » sont exigées.
+    "filtres": {
+        "obligatoires": [],           # parmi : "tendance", "premium_discount", "liquidite"
+        "pivot_htf": 2,               # taille des pivots htf (structure, dealing range, liquidité)
+        "liquidite_retro": 20,        # bougies htf regardées pour trouver un sommet / creux balayé par la TS
+    },
+
+    "gestion": {
+        "duree_max": 5,               # bougies htf maximum en position (sortie au prix ensuite)
+    },
+
+    # Spread estimé par marché (unités de prix), compté dans le backtest et le R:R.
+    "spread": {"frxXAUUSD": 0.4},
+
+    "backtest": {"jours": 730},
+
+    "telegram_token": "",
+    "telegram_chat_id": "",
+    "alerte_setup": True,             # prévenir dès qu'un CRT se forme (avant l'entrée)
+}
+
+
+def _fusion(base: dict, autre: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in autre.items():
+        out[k] = _fusion(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def charger(fichier: Path | None = None, surcharges: dict | None = None) -> dict:
+    fichier = FICHIER if fichier is None else Path(fichier)
+    cfg = copy.deepcopy(DEFAUT)
+    if fichier.exists():
+        cfg = _fusion(cfg, json.loads(fichier.read_text(encoding="utf-8")))
+    if surcharges:
+        cfg = _fusion(cfg, surcharges)
+    for cle in ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"):
+        if os.environ.get(cle):
+            cfg[cle.lower()] = os.environ[cle].strip()
+    return cfg
