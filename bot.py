@@ -84,11 +84,13 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
     maintenant = time.time() if maintenant is None else maintenant
     premier = "envoyes" not in etat                           # premier passage : on note sans envoyer (pas de vieux signaux)
     envoyes = etat.setdefault("envoyes", {})
+    actifs = cfg.get("signaux_marches") or list(cfg["marches"])
+    marches = {nom: code for nom, code in cfg["marches"].items() if nom in actifs}
     demandes = sorted({(code, u, NB_HTF if u == s["htf"] else NB_LTF)
-                       for code in cfg["marches"].values() for s in cfg["setups"] for u in (s["htf"], s["ltf"])})
+                       for code in marches.values() for s in cfg["setups"] for u in (s["htf"], s["ltf"])})
     data = recentes(demandes)
     produits = []
-    for nom, code in cfg["marches"].items():
+    for nom, code in marches.items():
         for s in cfg["setups"]:
             hu, lu = s["htf"], s["ltf"]
             if (code, hu) not in data or (code, lu) not in data:

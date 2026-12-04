@@ -24,6 +24,11 @@ DEFAUT: dict = {
         "Volatility 10 (1s)": "1HZ10V", "Volatility 15 (1s)": "1HZ15V", "Volatility 25 (1s)": "1HZ25V",
         "Volatility 50 (1s)": "1HZ50V", "Volatility 75 (1s)": "1HZ75V", "Volatility 100 (1s)": "1HZ100V",
     },
+    # Marchés qui envoient des signaux Telegram (les autres restent dans le backtest hebdomadaire).
+    # Backtest déc. 2025 -> déc. 2026 : seul l'or est positif de façon stable ; BTC/USD est négatif et les indices
+    # synthétiques donnent des résultats dispersés autour de zéro (prix générés par algorithme : pas de vraie
+    # liquidité). Pour en ajouter un : "signaux_marches": ["Or", "Volatility 10"]. Liste vide = tous.
+    "signaux_marches": ["Or"],
 
     # Couples surveillés : le CRT se lit sur « htf », l'entrée se fait sur « ltf ».
     # Correspondance du PDF CRT (page 10 « Processus HTF to LTF ») : CRT Daily -> entrée 1h (ou 30m),

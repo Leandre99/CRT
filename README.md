@@ -1,11 +1,12 @@
 # CRT — bot de signaux Candle Range Theory
 
-Bot de **signaux** sur l'or (Deriv) basé sur la méthode **CRT** de Civ Money Maker (PDF « CRT Concept » et livre
+Bot de **signaux** (marchés Deriv : l'or, le BTC/USD et les indices de Trenbot) basé sur la méthode **CRT** de Civ Money Maker (PDF « CRT Concept » et livre
 « How to become a Money Maker »). Il **ne prend aucune position** : il analyse les marchés et t'envoie sur Telegram :
 
 1. 🟡 une **alerte** dès qu'un CRT se forme en Daily (sens attendu, CRH / CRM / CRL, graphique) ;
-2. 🔴🟢 le **signal d'entrée** quand la cassure de structure arrive en H1 : entrée, SL, TP1, TP2, R:R, confluences et
-   graphique (dans le style des captures TradingView).
+2. 🔴🟢 le **signal d'entrée** quand la cassure de structure arrive en H1 : un **ordre limite** sur la zone, le SL,
+   les TP posés sur des niveaux du graphique (la sortie conseillée est marquée ⭐), les confluences et le graphique
+   (dans le style des captures TradingView).
 
 C'est toi qui décides de trader. Résultats du backtest : **[resultats/RAPPORT.md](resultats/RAPPORT.md)**.
 
@@ -20,13 +21,18 @@ C'est toi qui décides de trader. Résultats du backtest : **[resultats/RAPPORT.
 - puis elle **clôture à l'intérieur** du range de la bougie 1. Si son corps clôture au-delà : CRT invalide.
 - Balayage du haut → **VENTE** ; balayage du bas → **ACHAT**. Une bougie qui balaie les deux côtés est ignorée.
 
-**2. L'entrée** (PDF page 7 + « safe entry » du livre) — on descend en H1 (PDF page 10 : CRT Daily → entrée 1h) :
-- on attend, dans la journée qui suit la TS, une **cassure de structure H1 (CHoCH)** dans le sens du trade :
-  une clôture sous le dernier creux H1 confirmé (vente) ou au-dessus du dernier sommet (achat) ;
-- **SL** au-dessus du dernier sommet H1 avant la cassure (sous le dernier creux pour un achat) ;
-- **TP1 = CRM** (milieu du range), **TP2 = CRL** (vente) ou **CRH** (achat). Si l'entrée est déjà au-delà du milieu, pas de TP1 ;
-- pas de signal si le prix repasse au-delà de la mèche de la TS (CRT invalidé), atteint le TP2 sans nous, ou si le R:R
-  jusqu'au TP2 est sous 1.
+**2. L'entrée** (« safe entry » du livre, pages 22 à 27 et module 7) — on descend en H1 (PDF CRT page 10 :
+CRT Daily → entrée 1h) :
+- on attend, dans la journée qui suit la TS, une **cassure de structure H1 (CHoCH)** dans le sens du trade ;
+- on repère la **zone** qui a fait la cassure : la bougie qui a manipulé ou pris la liquidité au sommet (vente) ou
+  au creux (achat) de la jambe ;
+- on place un **ordre limite** sur le bord de cette zone, **SL à quelques pips au-delà** ;
+- l'ordre est annulé si le prix atteint le milieu du range sans revenir sur la zone, ou au bout d'un jour ;
+- pas de signal si le prix repasse au-delà de la mèche de la TS (CRT invalidé) ou si le R:R jusqu'au bout du range est sous 1.
+
+**Les TP** ne sont pas calculés en multiples du risque : ce sont des **niveaux du graphique**, du plus proche au plus loin :
+la liquidité H1 (le bout de la jambe de cassure), le **CRM**, le **CRL / CRH** (bout du range), puis la liquidité Daily
+au-delà du range. Le backtest conseille de **sortir au TP3** (`gestion.sortie`).
 
 **3. Les confluences** (livre, modules 1 à 4) — affichées dans chaque signal, exigibles dans `config.json` :
 - **tendance** : le trade va dans le sens de la tendance Daily (dernier BOS), la loi des 80/20 ;
@@ -84,28 +90,31 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 
 ```json
 {
- "marches": {"Or": "frxXAUUSD", "Volatility 75": "R_75"},
- "setups": [{"htf": "D1", "ltf": "H1"}, {"htf": "H4", "ltf": "M15"}],
- "filtres": {"obligatoires": ["tendance"]},
- "spread": {"frxXAUUSD": 0.4, "R_75": 0.0}
+ "signaux_marches": ["Or", "Volatility 10"],
+ "setups": [{"htf": "D1", "ltf": "M15"}],
+ "filtres": {"obligatoires": ["tendance"]}
 }
 ```
 
 | Clé | Par défaut | Rôle |
 |---|---|---|
-| `marches` | `{"Or": "frxXAUUSD"}` | nom affiché → code Deriv |
+| `marches` | or, BTC/USD, Step Index, Volatility… | nom affiché → code Deriv (tous backtestés chaque semaine) |
+| `signaux_marches` | `["Or"]` | marchés qui envoient des signaux (liste vide = tous) |
 | `setups` | `[{"htf": "D1", "ltf": "H1"}]` | unité du CRT → unité d'entrée |
 | `crt.regle` | `"cloture"` | `"cloture"` : la clôture de la TS revient dans le range ; `"corps"` : tout le corps |
 | `crt.bougies_internes_max` | `0` | petites bougies tolérées entre la référence et la TS (types de CRT, page 21) |
-| `entree.mode` | `"choch"` | `"choch"` (cassure de structure ltf) ou `"ouverture"` (ouverture de la bougie 3) |
-| `entree.sl` | `"ltf"` | `"ltf"` : dernier sommet / creux ltf ; `"ts"` : mèche de la TS |
+| `entree.mode` | `"zone"` | `"zone"` (ordre limite sur la zone après le CHoCH), `"choch"` (au marché à la cassure) ou `"ouverture"` (ouverture de la bougie 3) |
+| `entree.zone_entree` | `"proximal"` | prix de l'ordre : bord de la zone (`"proximal"`) ou milieu (`"milieu"`) |
+| `entree.sl` | `"ltf"` | `"ltf"` : quelques pips au-delà de la zone ; `"ts"` : mèche de la TS |
+| `gestion.sortie` | `"tp3"` | TP conseillé (⭐) : `"tp1"`, `"tp2"`, `"tp3"`, `"fin_range"` ou `"echelle"` |
 | `entree.fenetre` | `1` | l'entrée doit arriver dans les N bougies htf après la TS |
 | `entree.rr_min` | `1.0` | R:R minimal jusqu'au TP2 |
 | `filtres.obligatoires` | `[]` | parmi `"tendance"`, `"premium_discount"`, `"liquidite"` |
 | `alerte_setup` | `true` | prévenir dès que le CRT se forme |
 
-> ⚠️ Les indices synthétiques (Volatility, Step…) sont générés par un algorithme : la logique de prise de liquidité
-> n'y a pas de raison théorique de marcher. Backteste avant de les ajouter.
+> ⚠️ Au backtest, seul l'or est positif de façon stable. Le BTC/USD est négatif et les indices synthétiques (prix
+> générés par un algorithme, sans vraie liquidité) donnent des résultats dispersés autour de zéro : voir le rapport
+> avant d'en ajouter un à `signaux_marches`.
 
 ---
 

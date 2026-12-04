@@ -144,17 +144,24 @@ def main() -> None:
     out.mkdir(exist_ok=True)
     for nom, code in p["marches"].items():
         for s in p["setups"]:
-            df = trades(code, s["htf"], s["ltf"], p, a.dossier)
+            try:
+                df = trades(code, s["htf"], s["ltf"], p, a.dossier)
+            except FileNotFoundError as e:
+                print(f"\n=== {nom} : données absentes ({e}) ===")
+                continue
             df.to_csv(out / f"trades_{code}_{s['htf']}_{s['ltf']}.csv", index=False)
             print(f"\n=== {nom} : CRT {s['htf']} -> entrée {s['ltf']} ===")
             if not df.empty:
                 print("CRT détectés :", len(df), "| raisons :", df["raison"].value_counts().to_dict())
             print(json.dumps(resume(df, tuple(p["filtres"]["obligatoires"])), indent=1, ensure_ascii=False, default=str))
-            if a.graphiques and not df.empty:
+            if a.graphiques and not df.empty and nom in (p.get("signaux_marches") or [nom]):
                 from .graphique import dessiner_trades
                 dessiner_trades(df, code, s["htf"], s["ltf"], p, a.dossier, a.graphiques)
         if a.variantes:
-            v = variantes(code, p["setups"], p, a.dossier)
+            try:
+                v = variantes(code, p["setups"], p, a.dossier)
+            except FileNotFoundError:
+                continue
             v.to_csv(out / f"variantes_{code}.csv", index=False)
             print(f"\nVariantes enregistrées : {out / f'variantes_{code}.csv'} ({len(v)} lignes)")
 

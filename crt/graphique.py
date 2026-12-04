@@ -28,7 +28,7 @@ def dessiner(ltf: pd.DataFrame, crt, entree=None, titre: str = "", fichier: str 
     a = max(0, i_ref - avant)
     b = min(len(ltf), i_ent + apres)
     d = ltf.iloc[a:b].reset_index(drop=True)
-    x = np.arange(len(d))
+    x_fin = max(len(d), i_ent - a + apres) - 0.5          # espace à droite (signal en direct : la suite n'existe pas)
 
     fig, ax = plt.subplots(figsize=(12, 6.2), dpi=110)
     fig.patch.set_facecolor("white")
@@ -41,8 +41,8 @@ def dessiner(ltf: pd.DataFrame, crt, entree=None, titre: str = "", fichier: str 
                            x_fin_ts - x_ts, abs(crt.ts_extreme - (crt.crh if crt.sens < 0 else crt.crl)),
                            color="#e6e6e6", alpha=0.9, lw=0))
     for niveau, nom, style in ((crt.crh, "CRH", "-"), (crt.crm, "CRM", "--"), (crt.crl, "CRL", "-")):
-        ax.plot([x_ref - 0.5, len(d) - 0.5], [niveau, niveau], color=GRIS, lw=0.8, ls=style)
-        ax.text(len(d) - 0.3, niveau, f" {nom} {niveau:.2f}", va="center", fontsize=8, color="#555")
+        ax.plot([x_ref - 0.5, x_fin], [niveau, niveau], color=GRIS, lw=0.8, ls=style)
+        ax.text(x_fin + 0.2, niveau, f" {nom} {niveau:.2f}", va="center", fontsize=8, color="#555")
     ax.annotate("TS", (x_ts + (x_fin_ts - x_ts) / 2, crt.ts_extreme), textcoords="offset points",
                 xytext=(0, 8 if crt.sens < 0 else -14), ha="center", fontsize=9, color=ROSE_FONCE, weight="bold")
 
@@ -58,18 +58,19 @@ def dessiner(ltf: pd.DataFrame, crt, entree=None, titre: str = "", fichier: str 
     # position : zone d'entrée, risque rouge, objectif bleu jusqu'à la dernière cible, une ligne par TP
     if entree is not None:
         xe = entree.i - a + (1 if entree.a_la_cloture else 0) - 0.5
-        larg = len(d) - 0.5 - xe
+        larg = x_fin - xe
+        cibles = entree.cibles[:3]                            # au-delà : dans le message seulement
         if entree.zone is not None:
             ax.add_patch(Rectangle((xe - 3, entree.zone[0]), larg + 3, entree.zone[1] - entree.zone[0],
                                    facecolor="none", edgecolor=ROSE_FONCE, lw=1, ls=":"))
         ax.add_patch(Rectangle((xe, min(entree.prix, entree.sl)), larg, abs(entree.sl - entree.prix),
                                color=ROSE_FONCE, alpha=0.25, lw=0))
-        ax.add_patch(Rectangle((xe, min(entree.prix, entree.tp2)), larg, abs(entree.tp2 - entree.prix),
+        ax.add_patch(Rectangle((xe, min(entree.prix, cibles[-1][1])), larg, abs(cibles[-1][1] - entree.prix),
                                color=BLEU, alpha=0.5, lw=0))
-        ax.plot([xe, len(d) - 0.5], [entree.prix, entree.prix], color="#333", lw=1)
-        for k, (nom, v) in enumerate(entree.cibles, start=1):
-            ax.plot([xe, len(d) - 0.5], [v, v], color="#2b7a99", lw=0.7, ls=":")
-            ax.text(xe, v, f" TP{k} {v:.2f}", fontsize=7.5, va="center", color="#2b7a99")
+        ax.plot([xe, x_fin], [entree.prix, entree.prix], color="#333", lw=1)
+        for k, (nom, v) in enumerate(cibles, start=1):
+            ax.plot([xe, x_fin], [v, v], color="#2b7a99", lw=0.7, ls=":")
+            ax.text(xe + larg * 0.55, v, f"TP{k} {v:.2f}", fontsize=7.5, va="bottom", color="#2b7a99")
         ax.text(xe, entree.sl, f" SL {entree.sl:.2f}", fontsize=8, va="bottom" if crt.sens < 0 else "top")
         ax.text(xe, entree.prix, f" {'Limite' if entree.limite else 'Entrée'} {entree.prix:.2f}", fontsize=8,
                 va="bottom" if crt.sens > 0 else "top")
@@ -81,7 +82,7 @@ def dessiner(ltf: pd.DataFrame, crt, entree=None, titre: str = "", fichier: str 
     ax.yaxis.tick_right()
     for s in ("top", "left"):
         ax.spines[s].set_visible(False)
-    ax.set_xlim(-1, len(d) + 6)
+    ax.set_xlim(-1, x_fin + 9)
     ax.set_title(titre, fontsize=11, loc="left")
     fig.tight_layout()
     fichier = Path(fichier)

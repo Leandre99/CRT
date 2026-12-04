@@ -26,10 +26,16 @@ def main() -> None:
     depuis = int(time.time()) - a.jours * 86400
     for nom, code in cfg["marches"].items():
         for u in a.unites:
-            try:
-                df = terminees(telecharger(code, u, depuis=depuis), u)
-            except Exception as e:  # noqa: BLE001
-                log.error("%s %s : %s", nom, u, e)
+            df = None
+            for essai in range(1, 5):                       # l'API refuse parfois une connexion : on réessaie
+                try:
+                    df = terminees(telecharger(code, u, depuis=depuis), u)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    log.warning("%s %s : essai %d raté (%s)", nom, u, essai, e)
+                    time.sleep(5 * essai)
+            if df is None:
+                log.error("%s %s : abandon", nom, u)
                 continue
             p = ecrire_cache(a.dossier, code, u, df)
             log.info("%s %s : %d bougies -> %s", nom, u, len(df), p)

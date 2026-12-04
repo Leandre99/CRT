@@ -322,7 +322,7 @@ def simuler(crt: Crt, ent: Entree, ltf: ContexteLtf, p: dict, spread: float = 0.
             fini = len(e) and (e[-1] >= ent.expire or pour(len(e) - 1, annul))
             return {"declenche": False} if fini else {"declenche": None}
         if contre(f, ent.sl):                                   # zone et SL dans la même bougie
-            return {"declenche": True, **{g: -1.0 for g in GESTIONS}}
+            return {"declenche": True, **{g: -1.0 for g in GESTIONS}, **{f"{g}_sortie": "sl" for g in GESTIONS}}
         debut = f + 1
     risque = (ent.prix - ent.sl) * s + spread
     fin_epoch = int(e[debut - 1]) + p["gestion"]["duree_max"] * GRAN[crt.unite]
