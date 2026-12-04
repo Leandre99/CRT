@@ -53,9 +53,11 @@ async def _historique(code: str, g: int, depuis: int, nb: int | None) -> list:
             bloc = resp.get("candles", [])
             if not bloc:
                 break
-            out = bloc + out
             premier = int(bloc[0]["epoch"])
-            if premier <= depuis or len(bloc) < count:
+            if out and premier >= int(out[0]["epoch"]):      # plus rien de plus ancien : début de l'historique
+                break
+            out = [b for b in bloc if not out or b["epoch"] < out[0]["epoch"]] + out
+            if premier <= depuis:
                 break
             fin = premier - 1
     return out
