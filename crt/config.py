@@ -18,8 +18,12 @@ DEFAUT: dict = {
     "marches": {"Or": "frxXAUUSD"},
 
     # Couples surveillés : le CRT se lit sur « htf », l'entrée se fait sur « ltf ».
-    # D1 -> H4 : le combo préféré du PDF (le Daily donne le biais, le 4H l'entrée).
-    "setups": [{"htf": "D1", "ltf": "H4"}, {"htf": "H4", "ltf": "H1"}],
+    # Correspondance du PDF CRT (page 10 « Processus HTF to LTF ») : CRT Daily -> entrée 1h (ou 30m),
+    # CRT 4H -> entrée 15m. (Le backtest montre qu'une entrée en H4 sur un CRT Daily est trop lente : le prix
+    # invalide ou atteint l'objectif avant qu'une cassure de structure H4 apparaisse.)
+    # Backtest sur l'or (1 an) : D1 -> H1 positif sur les deux moitiés de l'année ; H4 -> M15 autour de zéro,
+    # donc laissé de côté. Pour l'ajouter : {"htf": "H4", "ltf": "M15"}.
+    "setups": [{"htf": "D1", "ltf": "H1"}],
 
     "crt": {
         # "cloture" : la clôture de la bougie qui balaie (TS) revient dans le range de la bougie de référence.

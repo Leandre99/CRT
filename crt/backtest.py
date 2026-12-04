@@ -1,0 +1,158 @@
+"""Backtest de la stratégie CRT sur l'historique téléchargé (dossier data/).
+
+    python -m crt.backtest                         # réglages de config.json, résumé à l'écran
+    python -m crt.backtest --variantes             # compare les variantes (règle, entrée, SL, filtres)
+    python -m crt.backtest --graphiques 10         # dessine les 10 derniers trades dans graphiques/
+
+Hypothèses (prudentes) : un trade par CRT ; si le SL et un TP sont touchés dans la même bougie, c'est le SL qui
+compte ; spread du config déduit à chaque trade ; aucune règle ne regarde le futur (pivots confirmés seulement).
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .config import charger, _fusion
+from .data import GRAN, lire_cache
+from .strategie import GESTIONS, ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, simuler
+
+FILTRES = ("tendance", "premium_discount", "liquidite")
+
+
+def aligner(df: pd.DataFrame, unite: str) -> pd.DataFrame:
+    """Retire les bougies mal alignées (la première renvoyée par Deriv l'est parfois)."""
+    return df[df["epoch"] % GRAN[unite] == 0].reset_index(drop=True)
+
+
+def trades(code: str, htf_u: str, ltf_u: str, p: dict, dossier: str = "data",
+           donnees: dict | None = None) -> pd.DataFrame:
+    """Un enregistrement par CRT détecté : confluences, entrée (ou raison du refus) et résultats en R."""
+    if donnees is None:
+        donnees = {}
+    for u in (htf_u, ltf_u):
+        if u not in donnees:
+            donnees[u] = aligner(lire_cache(Path(dossier), code, u), u)
+    htf, ltf = donnees[htf_u], donnees[ltf_u]
+    ch, cl = ContexteHtf(htf, p), ContexteLtf(ltf, p, ltf_u)
+    spread = p["spread"].get(code, 0.0)
+    lignes = []
+    for i in range(1, len(htf)):
+        crt = detecter_crt(htf, i, p, ch.atr, htf_u)
+        if crt is None:
+            continue
+        conf = confluences(crt, ch)
+        ent, raison = chercher_entree(crt, cl, p, spread)
+        ligne = {"date_ts": pd.to_datetime(crt.epoch_ts, unit="s"), "sens": crt.nom_sens, "crh": crt.crh,
+                 "crl": crt.crl, "ts": crt.ts_extreme, "raison": raison, "i_ts": i,
+                 **{k: conf[k] for k in FILTRES}}
+        if ent is not None:
+            ligne.update(date_entree=pd.to_datetime(ent.epoch, unit="s"), entree=ent.prix, sl=ent.sl,
+                         tp1=ent.tp1, tp2=ent.tp2, rr1=round(ent.rr1, 2), rr2=round(ent.rr2, 2))
+            ligne.update(simuler(crt, ent, cl, p, spread))
+        lignes.append(ligne)
+    return pd.DataFrame(lignes)
+
+
+def stats(r: pd.Series) -> dict:
+    """Statistiques d'une série de résultats en R (trades terminés seulement)."""
+    r = r.dropna().astype(float)
+    if r.empty:
+        return {"trades": 0}
+    cum = r.cumsum()
+    dd = float((cum - cum.cummax().clip(lower=0)).min())
+    gains, pertes = r[r > 0].sum(), -r[r < 0].sum()
+    return {"trades": int(len(r)), "gagnants_%": round(100 * float((r > 0).mean()), 1),
+            "R_moyen": round(float(r.mean()), 3), "R_total": round(float(r.sum()), 2),
+            "profit_factor": round(float(gains / pertes), 2) if pertes > 0 else None,
+            "drawdown_R": round(dd, 2)}
+
+
+def resume(df: pd.DataFrame, filtres: tuple = ()) -> dict:
+    """Stats par gestion, avec les filtres demandés, plus la stabilité (1re moitié / 2e moitié de la période)."""
+    if df.empty or "entree" not in df:
+        return {"crt": int(len(df)), "entrees": 0}
+    d = df[df["entree"].notna()]
+    for f in filtres:
+        d = d[d[f]]
+    out = {"crt": int(len(df) if not filtres else df[np.logical_and.reduce([df[f] for f in filtres])].shape[0]),
+           "entrees": int(len(d))}
+    for g in GESTIONS:
+        out[g] = stats(d[g]) if g in d else {"trades": 0}
+        if g in d and len(d):
+            m = d["date_ts"].iloc[0] + (d["date_ts"].iloc[-1] - d["date_ts"].iloc[0]) / 2
+            out[g]["R_moyen_1re_moitie"] = stats(d[d["date_ts"] < m][g]).get("R_moyen")
+            out[g]["R_moyen_2e_moitie"] = stats(d[d["date_ts"] >= m][g]).get("R_moyen")
+    return out
+
+
+# ------------------------------------------------------------------ comparaison de variantes
+VARIANTES_BASE = {
+    "regle": ["cloture", "corps"],
+    "internes": [0, 3],
+    "entree": [("ouverture", "ts"), ("choch", "ltf"), ("choch", "ts")],
+}
+COMBOS_FILTRES = [(), ("tendance",), ("premium_discount",), ("liquidite",), ("tendance", "premium_discount")]
+
+
+def variantes(code: str, setups: list[dict], base: dict, dossier: str = "data") -> pd.DataFrame:
+    lignes = []
+    cache: dict = {}
+    for s in setups:
+        donnees = cache.setdefault("d", {})
+        for regle, internes, (mode, sl) in itertools.product(*VARIANTES_BASE.values()):
+            p = _fusion(base, {"crt": {"regle": regle, "bougies_internes_max": internes},
+                               "entree": {"mode": mode, "sl": sl}})
+            df = trades(code, s["htf"], s["ltf"], p, dossier, donnees)
+            for filtres in COMBOS_FILTRES:
+                r = resume(df, filtres)
+                for g in GESTIONS:
+                    st = r.get(g, {})
+                    lignes.append({"setup": f"{s['htf']}->{s['ltf']}", "regle": regle, "internes": internes,
+                                   "entree": mode, "sl": sl, "filtres": "+".join(filtres) or "aucun", "gestion": g,
+                                   "crt": r["crt"], **st})
+    return pd.DataFrame(lignes)
+
+
+def tableau(df: pd.DataFrame) -> str:
+    """Tableau markdown sans dépendance (tabulate n'est pas requis)."""
+    cols = list(df.columns)
+    lignes = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for _, r in df.iterrows():
+        lignes.append("| " + " | ".join("" if pd.isna(v) else str(v) for v in r.values) + " |")
+    return "\n".join(lignes)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dossier", default="data")
+    ap.add_argument("--variantes", action="store_true", help="compare toutes les variantes")
+    ap.add_argument("--sortie", default="resultats", help="dossier des CSV et du rapport")
+    ap.add_argument("--graphiques", type=int, default=0, help="dessine les N derniers trades")
+    a = ap.parse_args()
+    p = charger()
+    out = Path(a.sortie)
+    out.mkdir(exist_ok=True)
+    for nom, code in p["marches"].items():
+        for s in p["setups"]:
+            df = trades(code, s["htf"], s["ltf"], p, a.dossier)
+            df.to_csv(out / f"trades_{code}_{s['htf']}_{s['ltf']}.csv", index=False)
+            print(f"\n=== {nom} : CRT {s['htf']} -> entrée {s['ltf']} ===")
+            if not df.empty:
+                print("CRT détectés :", len(df), "| raisons :", df["raison"].value_counts().to_dict())
+            print(json.dumps(resume(df, tuple(p["filtres"]["obligatoires"])), indent=1, ensure_ascii=False, default=str))
+            if a.graphiques and not df.empty:
+                from .graphique import dessiner_trades
+                dessiner_trades(df, code, s["htf"], s["ltf"], p, a.dossier, a.graphiques)
+        if a.variantes:
+            v = variantes(code, p["setups"], p, a.dossier)
+            v.to_csv(out / f"variantes_{code}.csv", index=False)
+            print(f"\nVariantes enregistrées : {out / f'variantes_{code}.csv'} ({len(v)} lignes)")
+
+
+if __name__ == "__main__":
+    main()

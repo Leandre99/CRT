@@ -4,6 +4,7 @@
    référence avec sa MÈCHE, puis clôture à l'intérieur du range. Si son corps clôture au-delà : CRT invalide.
    - balayage du haut -> VENTE vers le milieu (CRM, TP1) puis le bas (CRL, TP2) ;
    - balayage du bas  -> ACHAT vers CRM puis CRH.
+   Si l'entrée se fait déjà au-delà du milieu, il n'y a pas de TP1 : on vise directement le TP2.
 2. Entrée, après la clôture de la TS :
    - « ouverture » : à l'ouverture de la bougie 3, SL au-delà de la mèche de la TS ;
    - « choch »     : sur l'unité ltf, on attend une cassure de structure dans le sens du trade (safe entry du livre),
@@ -153,27 +154,29 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
     Renvoie (entrée, "ok") ou (None, raison) : "attente" si la fenêtre n'est pas finie, sinon la raison du refus."""
     pe = p["entree"]
     g = GRAN[crt.unite]
-    debut = crt.epoch_ts + g                                # ouverture de la bougie 3
-    fin = debut + pe["fenetre"] * g
+    debut = crt.epoch_ts + g                                # clôture de la TS = ouverture de la bougie 3
     e = ltf.epochs
     i_debut = int(np.searchsorted(e, debut))
-    i_fin = int(np.searchsorted(e, fin)) - 1                # dernière bougie ltf de la fenêtre
+    # Fenêtre comptée en bougies ltf réellement cotées (les week-ends et jours fériés ne la vident pas).
+    i_fin = i_debut + pe["fenetre"] * max(1, g // GRAN[ltf.unite]) - 1
     if i_debut >= len(e):
         return None, "attente"
     s = crt.sens
     marge = pe["marge_sl_atr"] * float(ltf.atr.iloc[max(0, i_debut - 1)])
 
     def valider(prix: float, sl: float, i: int, cloture: bool) -> tuple[Entree | None, str]:
-        if (prix - crt.crm) * s >= 0:                       # le prix a déjà dépassé le milieu du range : trop tard
+        if (crt.tp2 - prix) * s <= 0:                       # le prix a déjà fait tout le chemin : trop tard
             return None, "rate"
+        # Le prix a déjà dépassé le milieu du range (TS qui clôture loin dans le range) : pas de TP1, TP2 seul.
+        tp1 = crt.tp1 if (crt.tp1 - prix) * s > 0 else crt.tp2
         risque = (prix - sl) * s
         if not risque > 0:
             return None, "sl_invalide"
-        rr1 = ((crt.tp1 - prix) * s - spread) / (risque + spread)
+        rr1 = ((tp1 - prix) * s - spread) / (risque + spread)
         rr2 = ((crt.tp2 - prix) * s - spread) / (risque + spread)
         if rr2 < pe["rr_min"]:
             return None, "rr_faible"
-        return Entree(prix=float(prix), sl=float(sl), tp1=crt.tp1, tp2=crt.tp2, i=i, epoch=int(e[i]),
+        return Entree(prix=float(prix), sl=float(sl), tp1=tp1, tp2=crt.tp2, i=i, epoch=int(e[i]),
                       a_la_cloture=cloture, rr1=float(rr1), rr2=float(rr2)), "ok"
 
     if pe["mode"] == "ouverture":
@@ -192,10 +195,10 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
                 dern_cre = j
         if t < i_debut:
             continue
-        # le prix repasse au-delà de la mèche de la TS : CRT invalidé ; il atteint le milieu sans nous : raté
+        # le prix repasse au-delà de la mèche de la TS : CRT invalidé ; il atteint le TP2 sans nous : raté
         if (ltf.h[t] > crt.ts_extreme) if s < 0 else (ltf.l[t] < crt.ts_extreme):
             return None, "invalide"
-        if (ltf.l[t] <= crt.crm) if s < 0 else (ltf.h[t] >= crt.crm):
+        if (ltf.l[t] <= crt.tp2) if s < 0 else (ltf.h[t] >= crt.tp2):
             return None, "rate"
         # CHoCH : clôture sous le dernier creux (vente) / au-dessus du dernier sommet (achat)
         niveau = dern_cre if s < 0 else dern_som
@@ -211,10 +214,8 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
             k0 = ref if ref is not None else i0
             sl = ltf.h[k0:t + 1].max() if s < 0 else ltf.l[k0:t + 1].min()
         return valider(ltf.c[t], sl + marge if s < 0 else sl - marge, t, True)
-    # aucune cassure : fenêtre terminée (dernière bougie ltf connue finit après la fenêtre) ou encore en cours
-    if e[-1] + GRAN[ltf.unite] >= fin:
-        return None, "pas_de_choch"
-    return None, "attente"
+    # aucune cassure : fenêtre terminée, ou encore en cours (bot en direct)
+    return (None, "pas_de_choch") if i_fin <= len(e) - 1 else (None, "attente")
 
 
 # ------------------------------------------------------------------ simulation d'un trade (backtest)
