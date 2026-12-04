@@ -24,7 +24,9 @@ def bougies(ohlc: list[tuple], g: int = D1, t0: int = 1_700_006_400) -> pd.DataF
                          for k, (o, h, l, c) in enumerate(ohlc)])
 
 
-P = charger(fichier=Path("/nonexistent"))
+# règles de confirmation désactivées : chaque test vérifie un mécanisme à la fois
+P = charger(fichier=Path("/nonexistent"), surcharges={"regles": {k: False for k in
+            ("niveau_cle", "premium_discount", "confirmation_ltf", "biais", "killzone")}})
 
 
 class DetectionCrt(unittest.TestCase):
@@ -152,7 +154,42 @@ class EntreeEtSimulation(unittest.TestCase):
         self.assertEqual(simuler(crt, ent, ContexteLtf(ltf, P, "H1"), P), {"declenche": False})
 
 
+class Niveaux(unittest.TestCase):
+    def test_zone_de_vente_valide_et_touchee(self):
+        from crt import niveaux as nv
+        # creux à 97, montée jusqu'au sommet 120, puis chute avec imbalance qui clôture sous 97 (cassure de structure)
+        ohlc = [(100, 101, 99, 100), (100, 102, 99.5, 101), (101, 101.5, 97, 98), (98, 103, 98, 102),
+                (102, 106, 101, 105), (105, 112, 104, 111), (111, 120, 110, 113), (113, 114, 108, 109),
+                (109, 109.5, 100, 101), (101, 102, 95, 96), (96, 98, 94, 97), (97, 99, 96, 98),
+                (98, 100, 97, 99), (99, 101, 98, 100)]
+        df = bougies(ohlc, g=H1, t0=0)
+        zones = [z for z in nv.zones_mmz(df, 2, H1) if z.sens == -1]
+        self.assertTrue(zones)
+        z = zones[0]
+        self.assertEqual((z.bas, z.haut), (110, 120))       # de la bougie qui manipule jusqu'au sommet
+        # une TS qui monte dans la zone et clôture dessous la touche ; si la zone a déjà été touchée, plus fraîche
+        t = nv.touches(zones, -1, 112, 103, int(df.epoch.iloc[-1]) + H1, df, 10 ** 9)
+        self.assertEqual(len(t), 1)
+
+    def test_qm_de_vente(self):
+        from crt import niveaux as nv
+        ohlc = [(100, 101, 99, 100), (100, 103, 99, 102), (102, 110, 101, 108), (108, 109, 104, 105),
+                (105, 106, 100, 101), (101, 102, 98, 100), (100, 104, 99, 103), (103, 107, 102, 106),
+                (106, 115, 105, 112), (112, 113, 107, 108), (108, 109, 103, 104), (104, 105, 96, 97),
+                (97, 98, 95, 96), (96, 97, 94, 95)]
+        qm = [x for x in nv.msnr(bougies(ohlc, g=H1, t0=0), 2, H1) if x.type == "qm" and x.sens == -1]
+        self.assertTrue(qm)
+        self.assertEqual(qm[0].haut, 110)                    # niveau du premier haut (épaule gauche)
+
+
 class Donnees(unittest.TestCase):
+    def test_semaines_du_lundi(self):
+        # 14 jours à partir d'un lundi (2025-12-01) : deux bougies W1 qui commencent un lundi
+        df = bougies([(1, 2, 0, 1)] * 14, g=D1, t0=1_764_547_200)
+        w = regrouper(df, "W1")
+        self.assertEqual(len(w), 2)
+        self.assertEqual(pd.to_datetime(w["epoch"][0], unit="s").dayofweek, 0)
+
     def test_regrouper(self):
         df = bougies([(1, 2, 0, 1.5), (1.5, 3, 1, 2), (2, 2.5, 0.5, 1)] * 8, g=H1, t0=0)
         d = regrouper(df, "D1")

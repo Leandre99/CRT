@@ -13,13 +13,14 @@
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import pandas as pd
 
 from . import structure as st
-from .data import GRAN
+from .data import GRAN, GRAN_TOUTES
 
 
 @dataclass
@@ -62,6 +63,10 @@ class Entree:
     expire: int | None = None    # ordre limite annulé après cet epoch
     zone: tuple | None = None    # (bas, haut) de la zone d'entrée ltf
     rr: list = field(default_factory=list)   # R:R de chaque cible
+    confirmation_ltf: bool = False   # prise de liquidité + impulsion avec imbalance avant la cassure
+    tp: float | None = None      # le TP unique du signal
+    tp_nom: str = ""
+    rr_tp: float = 0.0
 
     @property
     def tp1(self) -> float:
@@ -109,20 +114,39 @@ def detecter_crt(htf: pd.DataFrame, i: int, p: dict, atr_htf: pd.Series | None =
 
 
 # ------------------------------------------------------------------ 3. confluences
-class ContexteHtf:
-    """Calculs htf faits une seule fois (pivots, tendance, ATR) pour tout un DataFrame."""
+SUPERIEURE = {"D1": "W1", "H4": "D1", "H1": "H4", "M15": "H1"}    # unité au-dessus de celle du CRT (biais, niveaux)
 
-    def __init__(self, htf: pd.DataFrame, p: dict):
+
+class ContexteHtf:
+    """Calculs htf faits une seule fois pour tout un DataFrame : pivots, tendance, ATR, niveaux clés.
+    `sup` : bougies de l'unité supérieure (W1 pour un CRT D1...), pour le biais top-down et ses niveaux clés."""
+
+    def __init__(self, htf: pd.DataFrame, p: dict, unite: str = "", sup: pd.DataFrame | None = None):
+        from . import niveaux as nv
+
         self.df = htf
+        self.unite = unite
         self.n = p["filtres"]["pivot_htf"]
         self.som, self.cre = st.pivots(htf, self.n)
         self.tend = st.tendance(htf, self.n)
         self.atr = st.atr(htf)
         self.retro = p["filtres"]["liquidite_retro"]
+        g = GRAN.get(unite, 0)
+        self.niveaux = nv.tous(htf, self.n, g) if g else []
+        self.sup = sup
+        self.tend_sup = None
+        if sup is not None and len(sup) > 10 and unite in SUPERIEURE:
+            gs = GRAN_TOUTES[SUPERIEURE[unite]]
+            self.tend_sup = st.tendance(sup, self.n)
+            self.fin_sup = sup["epoch"].to_numpy() + gs
+            self.niveaux += [dataclasses.replace(x, detail=f"{x.detail} {SUPERIEURE[unite]}")
+                             for x in nv.tous(sup, self.n, gs)]
 
 
 def confluences(crt: Crt, ctx: ContexteHtf) -> dict:
-    """Ce qui était connu à la clôture de la TS : tendance, position dans le range, liquidité externe."""
+    """Ce qui était connu à la clôture de la TS : niveaux clés touchés, biais, tendance, premium / discount, liquidité."""
+    from . import niveaux as nv
+
     i = crt.i_ts
     t = int(ctx.tend[i])
     rng = st.dealing_range(ctx.df, ctx.som, ctx.cre, ctx.n, i)
@@ -143,17 +167,46 @@ def confluences(crt: Crt, ctx: ContexteHtf) -> dict:
         highs = ctx.df["high"].to_numpy()
         au_dela = [highs[k] for k in s if crt.i_ref - ctx.retro <= k < crt.i_ref and highs[k] > crt.crh]
         crt.cible_htf = float(min(au_dela)) if au_dela else None
+    # niveaux clés frais touchés par la TS (unité du CRT et unité supérieure)
+    g = GRAN.get(crt.unite, 0)
+    tc = float(ctx.df["close"].iloc[i])
+    touches = nv.touches(ctx.niveaux, crt.sens, crt.ts_extreme, tc, crt.epoch_ts, ctx.df,
+                         retro_epochs=ctx.retro * 5 * g) if g else []
+    # biais top-down : tendance de l'unité supérieure, d'après ses bougies terminées avant la clôture de la TS
+    biais = 0
+    if ctx.tend_sup is not None:
+        k = int(np.searchsorted(ctx.fin_sup, crt.epoch_ts + g, side="right")) - 1
+        biais = int(ctx.tend_sup[k]) if k >= 0 else 0
     return {
-        "tendance": t == crt.sens,                                   # on trade dans le sens de la tendance htf
+        "niveau_cle": bool(touches),                                 # la TS a réagi sur un niveau clé frais
+        "biais": biais == crt.sens,                                  # unité supérieure dans le même sens
+        "tendance": t == crt.sens,                                   # tendance de l'unité du CRT dans le même sens
         "premium_discount": pos is not None and (pos > 0.5 if crt.sens < 0 else pos < 0.5),
         "liquidite": bool(pris),                                     # la TS a aussi pris un ancien sommet / creux
+        "_niveaux": sorted({x.detail for x in touches}),
         "_tendance_htf": t,
+        "_biais_sup": biais,
         "_position_range": None if pos is None else round(float(pos), 2),
     }
 
 
 def filtres_ok(conf: dict, obligatoires: list[str]) -> bool:
     return all(conf.get(k) for k in obligatoires)
+
+
+REGLES_HTF = ("niveau_cle", "premium_discount", "biais")     # règles vérifiées à la clôture de la TS
+QUALITE = ("biais", "confirmation_ltf", "niveau_cle", "premium_discount")   # checklist affichée dans chaque signal
+
+
+def note(conf: dict, ent: "Entree") -> tuple[int, str]:
+    """Nombre de règles de la checklist remplies, et la note qui va avec."""
+    n = sum(bool(conf.get(k)) for k in QUALITE if k != "confirmation_ltf") + int(bool(ent.confirmation_ltf))
+    return n, {0: "C", 1: "B", 2: "A"}.get(n, "A+")
+
+
+def regles_htf_ok(conf: dict, p: dict) -> bool:
+    r = p["regles"]
+    return all(conf.get(k) for k in REGLES_HTF if r.get(k))
 
 
 # ------------------------------------------------------------------ 2. entrée
@@ -228,12 +281,18 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
         if not risque > 0:
             return None, "sl_invalide"
         cibles = _cibles(crt, prix, risque, liq, ltf.unite)
+        if not cibles:
+            return None, "rate"
         rr = [((v - prix) * s - spread) / (risque + spread) for _, v in cibles]
-        rr_fin = ((crt.tp2 - prix) * s - spread) / (risque + spread)
-        if rr_fin < pe["rr_min"]:
+        # TP unique : la première cible (liquidité ltf, TP1 du livre) ou le CRM (TP1 du PDF CRT)
+        k = 0
+        if p["gestion"]["tp"] == "crm":
+            k = next((j for j, (nom, _) in enumerate(cibles) if nom == "CRM"), 0)
+        if rr[k] < pe["rr_min"]:
             return None, "rr_faible"
         return Entree(prix=float(prix), sl=float(sl), cibles=cibles, i=i, epoch=int(e[i]),
-                      rr=[round(float(x), 2) for x in rr], **kw), "ok"
+                      rr=[round(float(x), 2) for x in rr], tp=cibles[k][1], tp_nom=cibles[k][0],
+                      rr_tp=round(float(rr[k]), 2), **kw), "ok"
 
     if pe["mode"] == "ouverture":
         return valider(ltf.o[i_debut], crt.ts_extreme + (marge if s < 0 else -marge), i_debut,
@@ -273,9 +332,21 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
         else:
             k_ext = k0 + int(np.argmin(ltf.l[k0:t + 1]))
             sl_base, liq = ltf.l[k_ext], float(ltf.h[k_ext:t + 1].max())
+        # confirmation ltf (étapes 3 et 4 de son plan) : l'extrême de la jambe a pris de la liquidité (dépassé un
+        # ancien sommet / creux ltf), puis l'impulsion qui casse la structure a laissé une imbalance (FVG)
+        anciens = [q for q in range(i0, k_ext - n + 1) if (ltf.som[q] if s < 0 else ltf.cre[q])]
+        liq_prise = any((ltf.h[k_ext] > ltf.h[q]) if s < 0 else (ltf.l[k_ext] < ltf.l[q]) for q in anciens)
+        fvg = any((ltf.l[q - 1] > ltf.h[q + 1]) if s < 0 else (ltf.h[q - 1] < ltf.l[q + 1])
+                  for q in range(k_ext + 1, t))
+        confirme = bool(liq_prise and fvg)
+        if p["regles"].get("confirmation_ltf") and not confirme:
+            continue
+        # sessions : la cassure doit arriver pendant l'ouverture de Londres ou de New York
+        if p["regles"].get("killzone") and not en_killzone(int(e[t]) + GRAN[ltf.unite]):
+            continue
         sl = (crt.ts_extreme if pe["sl"] == "ts" else sl_base) + (marge if s < 0 else -marge)
         if pe["mode"] == "choch":
-            return valider(ltf.c[t], sl, t)
+            return valider(ltf.c[t], sl, t, confirmation_ltf=confirme)
         # zone : la dernière bougie de sens contraire au trade autour de l'extrême de la jambe (order block / MMZ)
         zc = k_ext
         for k in range(k_ext, max(k0, k_ext - 3) - 1, -1):
@@ -286,19 +357,21 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
         proximal = zone[0] if s < 0 else zone[1]
         prix = proximal if pe["zone_entree"] == "proximal" else (zone[0] + zone[1]) / 2
         if (prix - ltf.c[t]) * s >= 0:                       # la zone n'est pas meilleure que le prix actuel : au marché
-            return valider(ltf.c[t], sl, t, liq=None, zone=zone)
-        return valider(prix, sl, t, liq=liq, limite=True, zone=zone,
+            return valider(ltf.c[t], sl, t, liq=None, zone=zone, confirmation_ltf=confirme)
+        return valider(prix, sl, t, liq=liq, limite=True, zone=zone, confirmation_ltf=confirme,
                        expire=int(e[t]) + GRAN[ltf.unite] + pe["validite_zone"] * g)
     return (None, "pas_de_choch") if i_fin <= len(e) - 1 else (None, "attente")
 
 
 # ------------------------------------------------------------------ simulation d'un trade (backtest)
-GESTIONS = ("tp1", "tp2", "tp3", "fin_range", "echelle")
+GESTIONS = ("tp", "tp1", "crm", "tp2", "tp3", "fin_range", "echelle")
 
 
 def simuler(crt: Crt, ent: Entree, ltf: ContexteLtf, p: dict, spread: float = 0.0) -> dict:
     """Résultat en R (1 R = distance entrée -> SL, spread compris) pour plusieurs gestions :
+      tp              : tout fermé au TP unique du signal (config gestion.tp) ;
       tp1 / tp2 / tp3 : tout fermé à la 1re / 2e / 3e cible (la dernière s'il y en a moins) ;
+      crm             : tout fermé au CRM (milieu du range) ;
       fin_range       : tout fermé au bout du range (CRL / CRH, le TP2 du PDF) ;
       echelle         : une part par cible (3 au plus), SL au prix d'entrée dès la première atteinte.
     Ordre limite : déclenché si le prix revient sur la zone avant l'expiration et avant d'avoir atteint la 1re cible.
@@ -331,7 +404,9 @@ def simuler(crt: Crt, ent: Entree, ltf: ContexteLtf, p: dict, spread: float = 0.
     niv = [v for _, v in ent.cibles]
     fin_nom = "CRL" if s < 0 else "CRH"
     i_range = next((k for k, (nom, _) in enumerate(ent.cibles) if nom == fin_nom), len(niv) - 1)
-    plans = {f"tp{k}": [(niv[min(k, len(niv)) - 1], 1.0)] for k in (1, 2, 3)}
+    plans = {"tp": [(ent.tp if ent.tp is not None else niv[0], 1.0)]}
+    plans.update({f"tp{k}": [(niv[min(k, len(niv)) - 1], 1.0)] for k in (1, 2, 3)})
+    plans["crm"] = [(next((v for nom, v in ent.cibles if nom == "CRM"), niv[0]), 1.0)]
     plans["fin_range"] = [(niv[i_range], 1.0)]
     m = min(3, len(niv))
     plans["echelle"] = [(niv[k], 1.0 / m) for k in range(m)]

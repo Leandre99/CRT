@@ -18,10 +18,10 @@ import numpy as np
 import pandas as pd
 
 from .config import charger, _fusion
-from .data import GRAN, lire_cache
-from .strategie import GESTIONS, spread_pour, ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, en_killzone, simuler
+from .data import GRAN, lire_cache, regrouper
+from .strategie import GESTIONS, REGLES_HTF, note, SUPERIEURE, spread_pour, ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, en_killzone, simuler
 
-FILTRES = ("tendance", "premium_discount", "liquidite", "session")
+FILTRES = ("niveau_cle", "biais", "premium_discount", "tendance", "liquidite", "session")
 
 
 def aligner(df: pd.DataFrame, unite: str) -> pd.DataFrame:
@@ -38,7 +38,14 @@ def trades(code: str, htf_u: str, ltf_u: str, p: dict, dossier: str = "data",
         if u not in donnees:
             donnees[u] = aligner(lire_cache(Path(dossier), code, u), u)
     htf, ltf = donnees[htf_u], donnees[ltf_u]
-    ch, cl = ContexteHtf(htf, p), ContexteLtf(ltf, p, ltf_u)
+    sup_u = SUPERIEURE.get(htf_u)
+    if sup_u and sup_u not in donnees:
+        try:
+            donnees[sup_u] = (regrouper(donnees.get("D1", htf), "W1") if sup_u == "W1"
+                              else aligner(lire_cache(Path(dossier), code, sup_u), sup_u))
+        except FileNotFoundError:
+            donnees[sup_u] = None
+    ch, cl = ContexteHtf(htf, p, htf_u, donnees.get(sup_u)), ContexteLtf(ltf, p, ltf_u)
     spread = spread_pour(code, p, cl)
     lignes = []
     for i in range(1, len(htf)):
@@ -49,10 +56,11 @@ def trades(code: str, htf_u: str, ltf_u: str, p: dict, dossier: str = "data",
         ent, raison = chercher_entree(crt, cl, p, spread)
         ligne = {"date_ts": pd.to_datetime(crt.epoch_ts, unit="s"), "sens": crt.nom_sens, "crh": crt.crh,
                  "crl": crt.crl, "ts": crt.ts_extreme, "raison": raison, "i_ts": i,
-                 **{k: conf[k] for k in FILTRES if k in conf}}
+                 **{k: conf[k] for k in FILTRES if k in conf}, "niveaux": " ; ".join(conf["_niveaux"])}
         if ent is not None:
             ligne.update(date_entree=pd.to_datetime(ent.epoch, unit="s"), entree=ent.prix, sl=ent.sl,
-                         limite=ent.limite, session=en_killzone(ent.epoch),
+                         tp=ent.tp, tp_nom=ent.tp_nom, rr_tp=ent.rr_tp, limite=ent.limite,
+                         confirmation_ltf=ent.confirmation_ltf, note=note(conf, ent)[1], session=en_killzone(ent.epoch),
                          cibles=" / ".join(f"{n} {v:.2f}" for n, v in ent.cibles), rr=str(ent.rr))
             ligne.update(simuler(crt, ent, cl, p, spread))
         else:
@@ -123,6 +131,32 @@ def variantes(code: str, setups: list[dict], base: dict, dossier: str = "data") 
     return pd.DataFrame(lignes)
 
 
+REGLES_LTF = ("confirmation_ltf", "killzone")
+
+
+def comparer_regles(code: str, setups: list[dict], base: dict, dossier: str = "data") -> pd.DataFrame:
+    """Effet de chaque règle de sa méthode : toutes les combinaisons des 5 règles, pour chaque setup et chaque TP."""
+    lignes = []
+    for s in setups:
+        donnees: dict = {}
+        for tp in ("premier", "crm"):
+            for ltf_on in itertools.product((False, True), repeat=len(REGLES_LTF)):
+                regles = {**{k: False for k in REGLES_HTF}, **dict(zip(REGLES_LTF, ltf_on))}
+                p = _fusion(base, {"regles": regles, "gestion": {"tp": tp}})
+                try:
+                    df = trades(code, s["htf"], s["ltf"], p, dossier, donnees)
+                except FileNotFoundError:
+                    break
+                for htf_on in itertools.product((False, True), repeat=len(REGLES_HTF)):
+                    filtres = tuple(k for k, on in zip(REGLES_HTF, htf_on) if on)
+                    r = resume(df, filtres)
+                    st = r.get("tp", {})
+                    actives = list(filtres) + [k for k, on in zip(REGLES_LTF, ltf_on) if on]
+                    lignes.append({"setup": f"{s['htf']}->{s['ltf']}", "tp": tp, "nb_regles": len(actives),
+                                   "regles": "+".join(actives) or "aucune", **st})
+    return pd.DataFrame(lignes)
+
+
 def tableau(df: pd.DataFrame) -> str:
     """Tableau markdown sans dépendance (tabulate n'est pas requis)."""
     cols = list(df.columns)
@@ -138,6 +172,7 @@ def main() -> None:
     ap.add_argument("--variantes", action="store_true", help="compare toutes les variantes")
     ap.add_argument("--sortie", default="resultats", help="dossier des CSV et du rapport")
     ap.add_argument("--graphiques", type=int, default=0, help="dessine les N derniers trades")
+    ap.add_argument("--regles", action="store_true", help="compare toutes les combinaisons des règles de sa méthode")
     a = ap.parse_args()
     p = charger()
     out = Path(a.sortie)
@@ -153,10 +188,16 @@ def main() -> None:
             print(f"\n=== {nom} : CRT {s['htf']} -> entrée {s['ltf']} ===")
             if not df.empty:
                 print("CRT détectés :", len(df), "| raisons :", df["raison"].value_counts().to_dict())
-            print(json.dumps(resume(df, tuple(p["filtres"]["obligatoires"])), indent=1, ensure_ascii=False, default=str))
+            regles = tuple(k for k in REGLES_HTF if p["regles"].get(k)) + tuple(p["filtres"]["obligatoires"])
+            print(json.dumps(resume(df, regles), indent=1, ensure_ascii=False, default=str))
             if a.graphiques and not df.empty and nom in (p.get("signaux_marches") or [nom]):
                 from .graphique import dessiner_trades
                 dessiner_trades(df, code, s["htf"], s["ltf"], p, a.dossier, a.graphiques)
+        if a.regles:
+            r = comparer_regles(code, p["setups"], p, a.dossier)
+            if not r.empty:
+                r.to_csv(out / f"regles_{code}.csv", index=False)
+                print(f"\nComparaison des règles : {out / f'regles_{code}.csv'} ({len(r)} lignes)")
         if a.variantes:
             try:
                 v = variantes(code, p["setups"], p, a.dossier)

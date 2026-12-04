@@ -14,6 +14,8 @@ import pandas as pd
 
 WS_URL = "wss://api.derivws.com/trading/v1/options/ws/public"
 GRAN = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D1": 86400}
+SEMAINE = 7 * 86400                         # W1 : construit à partir du D1 (Deriv ne fournit pas de bougies hebdo)
+GRAN_TOUTES = {**GRAN, "W1": SEMAINE}
 MAX_PAR_REQUETE = 5000                      # limite Deriv par requête
 log = logging.getLogger("crt.data")
 
@@ -96,9 +98,10 @@ def terminees(df: pd.DataFrame, unite: str, maintenant: float | None = None) -> 
 
 
 def regrouper(df: pd.DataFrame, unite: str) -> pd.DataFrame:
-    """Construit des bougies plus grandes (ex. H4 -> D1) à partir de bougies plus petites, alignées sur minuit UTC."""
-    g = GRAN[unite]
-    cle = (df["epoch"] // g) * g
+    """Construit des bougies plus grandes (ex. H4 -> D1, D1 -> W1) à partir de bougies plus petites (minuit UTC, lundi)."""
+    g = GRAN_TOUTES[unite]
+    decalage = 4 * 86400 if unite == "W1" else 0           # semaines du lundi (l'epoch 0 est un jeudi)
+    cle = ((df["epoch"] - decalage) // g) * g + decalage
     out = df.groupby(cle).agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"))
     return out.rename_axis("epoch").reset_index()
 

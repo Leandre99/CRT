@@ -59,7 +59,7 @@ def dessiner(ltf: pd.DataFrame, crt, entree=None, titre: str = "", fichier: str 
     if entree is not None:
         xe = entree.i - a + (1 if entree.a_la_cloture else 0) - 0.5
         larg = x_fin - xe
-        cibles = entree.cibles[:3]                            # au-delà : dans le message seulement
+        cibles = [(entree.tp_nom, entree.tp)] if entree.tp is not None else entree.cibles[:1]   # TP unique
         if entree.zone is not None:
             ax.add_patch(Rectangle((xe - 3, entree.zone[0]), larg + 3, entree.zone[1] - entree.zone[0],
                                    facecolor="none", edgecolor=ROSE_FONCE, lw=1, ls=":"))
@@ -70,7 +70,7 @@ def dessiner(ltf: pd.DataFrame, crt, entree=None, titre: str = "", fichier: str 
         ax.plot([xe, x_fin], [entree.prix, entree.prix], color="#333", lw=1)
         for k, (nom, v) in enumerate(cibles, start=1):
             ax.plot([xe, x_fin], [v, v], color="#2b7a99", lw=0.7, ls=":")
-            ax.text(xe + larg * 0.55, v, f"TP{k} {v:.2f}", fontsize=7.5, va="bottom", color="#2b7a99")
+            ax.text(xe + larg * 0.55, v, f"TP {v:.2f}", fontsize=7.5, va="bottom", color="#2b7a99")
         ax.text(xe, entree.sl, f" SL {entree.sl:.2f}", fontsize=8, va="bottom" if crt.sens < 0 else "top")
         ax.text(xe, entree.prix, f" {'Limite' if entree.limite else 'Entrée'} {entree.prix:.2f}", fontsize=8,
                 va="bottom" if crt.sens > 0 else "top")
@@ -101,7 +101,7 @@ def dessiner_trades(df: pd.DataFrame, code: str, htf_u: str, ltf_u: str, p: dict
 
     htf = aligner(lire_cache(Path(dossier), code, htf_u), htf_u)
     ltf = aligner(lire_cache(Path(dossier), code, ltf_u), ltf_u)
-    ch, cl = ContexteHtf(htf, p), ContexteLtf(ltf, p, ltf_u)
+    ch, cl = ContexteHtf(htf, p, htf_u), ContexteLtf(ltf, p, ltf_u)
     for _, r in df[df["entree"].notna()].tail(n).iterrows():
         crt = detecter_crt(htf, int(r["i_ts"]), p, ch.atr, htf_u)
         confluences(crt, ch)

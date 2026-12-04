@@ -22,22 +22,31 @@ from pathlib import Path
 from crt import notifier
 from crt.backtest import aligner
 from crt.config import FICHIER, RACINE, charger
-from crt.data import GRAN, recentes, terminees
-from crt.strategie import ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt, filtres_ok, spread_pour
+from crt.data import GRAN, recentes, regrouper, terminees
+from crt.strategie import (SUPERIEURE, ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt,
+                           filtres_ok, regles_htf_ok, spread_pour)
+from crt.strategie import note as _note
 
 ETAT = RACINE / "etat.json"
 NB_HTF, NB_LTF = 300, 600
 log = logging.getLogger("crt.bot")
 
-NOMS_CONF = {"tendance": "tendance", "premium_discount": "premium/discount", "liquidite": "liquidité externe"}
+NOMS_CONF = {"niveau_cle": "niveau clé", "biais": "biais top-down", "premium_discount": "premium/discount"}
 
 
 def prix(x: float) -> str:
     return f"{x:.5f}" if x < 10 else f"{x:.3f}" if x < 1000 else f"{x:.2f}"
 
 
-def ligne_confluences(conf: dict) -> str:
-    return "Confluences : " + "  ".join(f"{'✅' if conf[k] else '❌'} {v}" for k, v in NOMS_CONF.items())
+def ligne_confluences(conf: dict, ent=None) -> str:
+    items = [(v, conf.get(k)) for k, v in NOMS_CONF.items()]
+    if ent is not None:
+        items.insert(2, ("confirmation LTF", ent.confirmation_ltf))
+    return "Checklist : " + "  ".join(f"{'✅' if ok else '❌'} {v}" for v, ok in items)
+
+
+def note_signal(conf: dict, ent) -> str:
+    return _note(conf, ent)[1]
 
 
 def message_setup(nom: str, s: dict, crt, conf: dict) -> str:
@@ -46,24 +55,23 @@ def message_setup(nom: str, s: dict, crt, conf: dict) -> str:
             f"Sens attendu : {crt.nom_sens} ({cote} de la bougie précédente a été balayé)\n"
             f"CRH {prix(crt.crh)} | CRM {prix(crt.crm)} | CRL {prix(crt.crl)}\n"
             f"Mèche TS : {prix(crt.ts_extreme)} (invalidé si le prix repasse au-delà)\n"
-            f"J'attends une cassure de structure en {s['ltf']} pour l'entrée.\n{ligne_confluences(conf)}")
+            f"J'attends une cassure de structure en {s['ltf']} pendant une killzone (Londres 7h-10h, New York 12h-15h UTC).\n"
+            f"{ligne_confluences(conf)}")
 
 
-def message_entree(nom: str, s: dict, crt, ent, conf: dict, sortie: str = "tp3") -> str:
+def message_entree(nom: str, s: dict, crt, ent, conf: dict, sortie: str = "tp") -> str:
     icone = "🔴" if crt.sens < 0 else "🟢"
     if ent.limite:
         fin = time.strftime("%d/%m %Hh%M UTC", time.gmtime(ent.expire))
-        ligne = (f"Ordre LIMITE : {prix(ent.prix)} (retour sur la zone {prix(ent.zone[0])} – {prix(ent.zone[1])})\n"
-                 f"Valable jusqu'au {fin}, annulé si le prix atteint le CRM avant.\n")
+        ligne = (f"Ordre LIMITE : {prix(ent.prix)} (zone {prix(ent.zone[0])} – {prix(ent.zone[1])}), "
+                 f"valable jusqu'au {fin}\n")
     else:
-        ligne = f"Entrée au marché : {prix(ent.prix)}\n"
-    conseil = {"tp1": 1, "tp2": 2, "tp3": 3}.get(sortie)
-    tps = []
-    for k, ((n, v), rr) in enumerate(zip(ent.cibles, ent.rr), start=1):
-        etoile = " ⭐" if (conseil and k == min(conseil, len(ent.cibles))) or (sortie == "fin_range" and n in ("CRL", "CRH")) else ""
-        tps.append(f"TP{k} : {prix(v)} ({n}) — R:R {rr:.1f}{etoile}")
-    return (f"{icone} {crt.nom_sens} {nom} — CRT {s['htf']} / entrée {s['ltf']}\n{ligne}SL : {prix(ent.sl)}\n"
-            + "\n".join(tps) + f"\n⭐ = sortie conseillée par le backtest\n{ligne_confluences(conf)}")
+        ligne = f"Entrée : {prix(ent.prix)} (au marché)\n"
+    note = note_signal(conf, ent)
+    niveaux = f"\nNiveau touché : {', '.join(conf['_niveaux'])}" if conf.get("_niveaux") else ""
+    return (f"{icone} {crt.nom_sens} {nom} — CRT {s['htf']} / entrée {s['ltf']} — note {note}\n{ligne}"
+            f"SL : {prix(ent.sl)}\nTP : {prix(ent.tp)} ({ent.tp_nom}) — R:R {ent.rr_tp:.1f}\n"
+            f"{ligne_confluences(conf, ent)}{niveaux}")
 
 
 def charger_etat() -> dict:
@@ -86,8 +94,10 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
     envoyes = etat.setdefault("envoyes", {})
     actifs = cfg.get("signaux_marches") or list(cfg["marches"])
     marches = {nom: code for nom, code in cfg["marches"].items() if nom in actifs}
-    demandes = sorted({(code, u, NB_HTF if u == s["htf"] else NB_LTF)
-                       for code in marches.values() for s in cfg["setups"] for u in (s["htf"], s["ltf"])})
+    unites = {u for s in cfg["setups"] for u in (s["htf"], s["ltf"], SUPERIEURE.get(s["htf"], "D1"))} - {"W1"}
+    unites |= {"D1"} if any(SUPERIEURE.get(s["htf"]) == "W1" for s in cfg["setups"]) else set()
+    htfs = {s["htf"] for s in cfg["setups"]} | {SUPERIEURE.get(s["htf"]) for s in cfg["setups"]}
+    demandes = sorted({(code, u, NB_HTF if u in htfs else NB_LTF) for code in marches.values() for u in unites})
     data = recentes(demandes)
     produits = []
     for nom, code in marches.items():
@@ -99,7 +109,14 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
             ltf = terminees(aligner(data[(code, lu)], lu), lu, maintenant)
             if len(htf) < 30 or len(ltf) < 30:
                 continue
-            ch, cl = ContexteHtf(htf, cfg), ContexteLtf(ltf, cfg, lu)
+            su = SUPERIEURE.get(hu)
+            if su == "W1":
+                sup = regrouper(terminees(aligner(data[(code, "D1")], "D1"), "D1", maintenant), "W1")
+            elif su and (code, su) in data:
+                sup = terminees(aligner(data[(code, su)], su), su, maintenant)
+            else:
+                sup = None
+            ch, cl = ContexteHtf(htf, cfg, hu, sup), ContexteLtf(ltf, cfg, lu)
             spread = spread_pour(code, cfg, cl)
             # les TS encore « vivantes » : la dernière bougie htf terminée et celles dont la fenêtre court encore
             for i in range(max(1, len(htf) - 2 - cfg["entree"]["fenetre"]), len(htf)):
@@ -107,11 +124,11 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
                 if crt is None:
                     continue
                 conf = confluences(crt, ch)
-                if not filtres_ok(conf, cfg["filtres"]["obligatoires"]):
+                if not (filtres_ok(conf, cfg["filtres"]["obligatoires"]) and regles_htf_ok(conf, cfg)):
                     continue
                 cle = f"{code}|{hu}>{lu}|{crt.epoch_ts}"
                 ts_recente = maintenant - (crt.epoch_ts + GRAN[hu]) < GRAN[hu]
-                if cfg["alerte_setup"] and f"{cle}|setup" not in envoyes and ts_recente:
+                if hu in cfg["alerte_setup"] and f"{cle}|setup" not in envoyes and ts_recente:
                     envoyes[f"{cle}|setup"] = maintenant
                     msg = message_setup(nom, s, crt, conf)
                     produits.append(msg)
@@ -121,7 +138,8 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
                 if ent is None or f"{cle}|entree" in envoyes:
                     continue
                 envoyes[f"{cle}|entree"] = maintenant
-                recente = maintenant - (ent.epoch + GRAN[lu]) < 2 * GRAN[lu]   # pas d'entrée périmée
+                # pas d'entrée périmée (GitHub ne passe que toutes les 15 min environ)
+                recente = maintenant - (ent.epoch + GRAN[lu]) < max(2 * GRAN[lu], 1800)
                 msg = message_entree(nom, s, crt, ent, conf, cfg["gestion"]["sortie"])
                 produits.append(msg)
                 if envoyer and not premier and recente:

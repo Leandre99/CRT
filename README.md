@@ -4,9 +4,8 @@ Bot de **signaux** (marchés Deriv : l'or, le BTC/USD et les indices de Trenbot)
 « How to become a Money Maker »). Il **ne prend aucune position** : il analyse les marchés et t'envoie sur Telegram :
 
 1. 🟡 une **alerte** dès qu'un CRT se forme en Daily (sens attendu, CRH / CRM / CRL, graphique) ;
-2. 🔴🟢 le **signal d'entrée** quand la cassure de structure arrive en H1 : un **ordre limite** sur la zone, le SL,
-   les TP posés sur des niveaux du graphique (la sortie conseillée est marquée ⭐), les confluences et le graphique
-   (dans le style des captures TradingView).
+2. 🔴🟢 le **signal d'entrée** quand la cassure de structure arrive en LTF pendant une killzone : entrée, SL,
+   **un seul TP**, la checklist des règles de sa méthode (✅ / ❌) avec une note, et le graphique (style TradingView).
 
 C'est toi qui décides de trader. Résultats du backtest : **[resultats/RAPPORT.md](resultats/RAPPORT.md)**.
 
@@ -16,28 +15,32 @@ C'est toi qui décides de trader. Résultats du backtest : **[resultats/RAPPORT.
 
 ## La stratégie, telle qu'elle est codée
 
-**1. Le CRT** (PDF, pages 3 à 5) — sur deux bougies Daily terminées :
+**Les timeframes** (PDF CRT, page 10) : CRT Daily → entrée H1, CRT 4H → entrée M15, CRT 1H → entrée M5.
+
+**1. Le CRT** (PDF, pages 3 à 5) — sur deux bougies terminées :
 - la bougie 2 (la « TS ») dépasse le **haut (CRH)** ou le **bas (CRL)** de la bougie 1 avec sa **mèche** ;
 - puis elle **clôture à l'intérieur** du range de la bougie 1. Si son corps clôture au-delà : CRT invalide.
-- Balayage du haut → **VENTE** ; balayage du bas → **ACHAT**. Une bougie qui balaie les deux côtés est ignorée.
+- Balayage du haut → **VENTE** ; balayage du bas → **ACHAT**.
 
-**2. L'entrée** (« safe entry » du livre, pages 22 à 27 et module 7) — on descend en H1 (PDF CRT page 10 :
-CRT Daily → entrée 1h) :
-- on attend, dans la journée qui suit la TS, une **cassure de structure H1 (CHoCH)** dans le sens du trade ;
-- on repère la **zone** qui a fait la cassure : la bougie qui a manipulé ou pris la liquidité au sommet (vente) ou
-  au creux (achat) de la jambe ;
-- on place un **ordre limite** sur le bord de cette zone, **SL à quelques pips au-delà** ;
-- l'ordre est annulé si le prix atteint le milieu du range sans revenir sur la zone, ou au bout d'un jour ;
-- pas de signal si le prix repasse au-delà de la mèche de la TS (CRT invalidé) ou si le R:R jusqu'au bout du range est sous 1.
+**2. L'entrée** — on descend sur l'unité d'entrée :
+- on attend une **cassure de structure (CHoCH)** dans le sens du trade : une clôture sous le dernier creux confirmé
+  (vente) ou au-dessus du dernier sommet (achat) ;
+- la cassure doit arriver pendant une **killzone** : ouverture de Londres (7h-10h UTC) ou de New York (12h-15h UTC) ;
+- **entrée au marché** à la clôture de la bougie de cassure, **SL** juste au-delà du sommet (ou du creux) de la jambe ;
+- **un seul TP** : le premier niveau sur le chemin, en pratique le **milieu du range (CRM)** ;
+- pas de signal si le prix repasse au-delà de la mèche de la TS (CRT invalidé) ou si le R:R est sous 0,5.
 
-**Les TP** ne sont pas calculés en multiples du risque : ce sont des **niveaux du graphique**, du plus proche au plus loin :
-la liquidité H1 (le bout de la jambe de cassure), le **CRM**, le **CRL / CRH** (bout du range), puis la liquidité Daily
-au-delà du range. Le backtest conseille de **sortir au TP3** (`gestion.sortie`).
+**3. La checklist** (livre « Money Maker » et PDF, pages 26 à 31) — affichée dans chaque signal, chaque ligne peut
+être rendue obligatoire dans `config.json` (`regles`) :
+- **niveau clé** : la TS a réagi sur un niveau frais de l'unité du CRT ou de l'unité supérieure : Money Maker Zone /
+  order block valide (a cassé la structure et laissé une imbalance), ancien sommet ou creux non balayé, niveau MSNR
+  (QM, Classic A / V) ;
+- **biais top-down** : la tendance de l'unité supérieure (W1, D1 ou H4) va dans le même sens ;
+- **confirmation LTF** : avant la cassure, le prix a pris de la liquidité puis l'impulsion a laissé une imbalance ;
+- **premium / discount** : vente dans la moitié haute du range, achat dans la moitié basse.
 
-**3. Les confluences** (livre, modules 1 à 4) — affichées dans chaque signal, exigibles dans `config.json` :
-- **tendance** : le trade va dans le sens de la tendance Daily (dernier BOS), la loi des 80/20 ;
-- **premium / discount** : vente dans la moitié haute du dernier range Daily, achat dans la moitié basse ;
-- **liquidité externe** : la TS a aussi pris un ancien sommet (ou creux) Daily.
+Pourquoi seule la killzone est obligatoire : avec les cinq règles exigées en même temps, il ne reste **aucun trade**
+sur un an d'or. Voir [resultats/RAPPORT.md](resultats/RAPPORT.md).
 
 ---
 
@@ -76,7 +79,8 @@ python -m unittest discover tests
 ```bash
 python -m crt.telecharger                    # télécharge l'historique Deriv dans data/ (≈ 1 an maximum)
 python -m crt.backtest                       # réglages de config.json
-python -m crt.backtest --variantes           # compare 360 variantes -> resultats/variantes_*.csv
+python -m crt.backtest --regles              # toutes les combinaisons des règles -> resultats/regles_*.csv
+python -m crt.backtest --variantes           # autres variantes (entrée, TP...) -> resultats/variantes_*.csv
 python -m crt.backtest --graphiques 10       # dessine les 10 derniers trades dans graphiques/
 ```
 Le workflow **donnees** télécharge aussi l'historique chaque lundi sur la branche `donnees`
@@ -90,9 +94,8 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 
 ```json
 {
- "signaux_marches": ["Or", "Volatility 10"],
- "setups": [{"htf": "D1", "ltf": "M15"}],
- "filtres": {"obligatoires": ["tendance"]}
+ "setups": [{"htf": "D1", "ltf": "H1"}],
+ "regles": {"biais": true, "confirmation_ltf": true}
 }
 ```
 
@@ -100,17 +103,13 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 |---|---|---|
 | `marches` | or, BTC/USD, Step Index, Volatility… | nom affiché → code Deriv (tous backtestés chaque semaine) |
 | `signaux_marches` | `["Or"]` | marchés qui envoient des signaux (liste vide = tous) |
-| `setups` | `[{"htf": "D1", "ltf": "H1"}]` | unité du CRT → unité d'entrée |
+| `setups` | D1 → H1, H4 → M15 | unité du CRT → unité d'entrée (H1 → M5 possible, pas encore testé) |
+| `regles` | killzone seule obligatoire | `true` = règle exigée, `false` = seulement affichée dans la checklist |
 | `crt.regle` | `"cloture"` | `"cloture"` : la clôture de la TS revient dans le range ; `"corps"` : tout le corps |
-| `crt.bougies_internes_max` | `0` | petites bougies tolérées entre la référence et la TS (types de CRT, page 21) |
-| `entree.mode` | `"zone"` | `"zone"` (ordre limite sur la zone après le CHoCH), `"choch"` (au marché à la cassure) ou `"ouverture"` (ouverture de la bougie 3) |
-| `entree.zone_entree` | `"proximal"` | prix de l'ordre : bord de la zone (`"proximal"`) ou milieu (`"milieu"`) |
-| `entree.sl` | `"ltf"` | `"ltf"` : quelques pips au-delà de la zone ; `"ts"` : mèche de la TS |
-| `gestion.sortie` | `"tp3"` | TP conseillé (⭐) : `"tp1"`, `"tp2"`, `"tp3"`, `"fin_range"` ou `"echelle"` |
-| `entree.fenetre` | `1` | l'entrée doit arriver dans les N bougies htf après la TS |
-| `entree.rr_min` | `1.0` | R:R minimal jusqu'au TP2 |
-| `filtres.obligatoires` | `[]` | parmi `"tendance"`, `"premium_discount"`, `"liquidite"` |
-| `alerte_setup` | `true` | prévenir dès que le CRT se forme |
+| `entree.mode` | `"choch"` | `"choch"` (au marché à la cassure), `"zone"` (ordre limite sur la zone) ou `"ouverture"` |
+| `entree.rr_min` | `0.5` | R:R minimal jusqu'au TP |
+| `gestion.tp` | `"premier"` | TP unique : `"premier"` (premier niveau sur le chemin) ou `"crm"` (milieu du range) |
+| `alerte_setup` | `["D1"]` | unités dont on annonce le CRT dès qu'il se forme |
 
 > ⚠️ Au backtest, seul l'or est positif de façon stable. Le BTC/USD est négatif et les indices synthétiques (prix
 > générés par un algorithme, sans vraie liquidité) donnent des résultats dispersés autour de zéro : voir le rapport
@@ -124,6 +123,7 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 bot.py               passages, messages Telegram, mémoire des signaux déjà envoyés (etat.json)
 crt/strategie.py     détection du CRT, confluences, entrée CHoCH, simulation d'un trade
 crt/structure.py     pivots, tendance (BOS), dealing range premium / discount, ATR
+crt/niveaux.py       niveaux clés : Money Maker Zones valides, liquidité, MSNR (QM, Classic A / V)
 crt/data.py          bougies Deriv (API publique, aucun compte)
 crt/backtest.py      backtest et comparaison de variantes
 crt/graphique.py     graphique d'un signal
