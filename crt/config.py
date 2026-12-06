@@ -57,6 +57,10 @@ DEFAUT: dict = {
         "biais": False,
         # 6. la cassure ltf arrive pendant l'ouverture de Londres (7h-10h UTC) ou de New York (12h-15h UTC)
         "killzone": True,
+        # 7. pas de range : pas deux CHoCH d'affilée sur l'unité ltf (vidéo SMC de Casper)
+        "pas_de_range": False,
+        # 8. pas de poche de liquidité (equal highs / lows non balayés) juste derrière l'entrée (vidéo SMC de Casper)
+        "liquidite_contre": False,
     },
 
     "crt": {
@@ -80,6 +84,8 @@ DEFAUT: dict = {
         # Mode zone : prix de l'ordre limite dans la zone ("proximal" = bord le plus proche, "milieu" = 50 %),
         # et durée de validité de l'ordre après la cassure, en bougies htf.
         "zone_entree": "proximal",
+        # Mode ote : niveau de Fibonacci de l'ordre limite sur la jambe de cassure (zone OTE : 0,62 - 0,786).
+        "ote_niveau": 0.62,
         "validite_zone": 1,
         # SL en mode choch : "ltf" = au-dessus du dernier sommet ltf (ou sous le dernier creux) avant la cassure,
         # "ts" = au-delà de la mèche de la TS (plus large).

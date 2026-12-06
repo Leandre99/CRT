@@ -36,6 +36,19 @@ l'a déjà dépassé.
 - **Entrée sur zone** (ordre limite) : SL très serré, donc moins de gagnants avec un seul TP (moins de 50 %).
   L'entrée au marché sur la cassure est celle qui donne la majorité de gagnants.
 
+## Les ajouts de la vidéo SMC (Casper)
+
+- **Entrée OTE** (ordre limite entre 0,62 et 0,786 de Fibonacci sur la jambe de cassure, SL sur le point protégé,
+  TP sur la liquidité externe) : beaucoup de signaux ne sont jamais déclenchés (le prix ne revient pas assez), et
+  ceux qui le sont gagnent moins souvent (35 à 55 %) qu'une entrée au marché. En D1 → H1 sans filtre, l'OTE 0,5 donne
+  pourtant le meilleur gain total (+11,5 R, 24 trades, 50 % de gagnants) : intéressant pour qui accepte un gagnant sur deux.
+- **Pas de range** (pas deux CHoCH d'affilée) : avec la killzone, monte le taux de gagnants en D1 → H1 (82 % au lieu
+  de 76 %) mais retire 6 trades sur 17 ; neutre en H4 → M15.
+- **Pas de liquidité contre** (equal highs / lows juste derrière l'entrée) : aucun effet, ou légèrement négatif.
+
+Les trois sont disponibles en option (`regles.pas_de_range`, `regles.liquidite_contre`, `entree.mode: "ote"`) et les
+deux filtres apparaissent dans la checklist de chaque signal.
+
 ## Réglage par défaut (or)
 
 Killzone obligatoire ; les autres règles sont affichées dans chaque signal sous forme de checklist (✅ / ❌) avec une note.

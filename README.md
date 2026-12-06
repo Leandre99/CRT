@@ -37,7 +37,10 @@ C'est toi qui décides de trader. Résultats du backtest : **[resultats/RAPPORT.
   (QM, Classic A / V) ;
 - **biais top-down** : la tendance de l'unité supérieure (W1, D1 ou H4) va dans le même sens ;
 - **confirmation LTF** : avant la cassure, le prix a pris de la liquidité puis l'impulsion a laissé une imbalance ;
-- **premium / discount** : vente dans la moitié haute du range, achat dans la moitié basse.
+- **premium / discount** : vente dans la moitié haute du range, achat dans la moitié basse ;
+- **pas de range** : pas deux CHoCH d'affilée sur l'unité d'entrée (marché indécis) ;
+- **pas de liquidité contre** : pas d'equal highs / lows non balayés juste derrière l'entrée (le prix irait les
+  chercher en touchant le SL).
 
 Pourquoi seule la killzone est obligatoire : avec les cinq règles exigées en même temps, il ne reste **aucun trade**
 sur un an d'or. Voir [resultats/RAPPORT.md](resultats/RAPPORT.md).
@@ -106,7 +109,8 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 | `setups` | D1 → H1, H4 → M15 | unité du CRT → unité d'entrée (H1 → M5 possible, pas encore testé) |
 | `regles` | killzone seule obligatoire | `true` = règle exigée, `false` = seulement affichée dans la checklist |
 | `crt.regle` | `"cloture"` | `"cloture"` : la clôture de la TS revient dans le range ; `"corps"` : tout le corps |
-| `entree.mode` | `"choch"` | `"choch"` (au marché à la cassure), `"zone"` (ordre limite sur la zone) ou `"ouverture"` |
+| `entree.mode` | `"choch"` | `"choch"` (au marché à la cassure), `"zone"` (ordre limite sur la zone), `"ote"` (ordre limite au Fibonacci 0,62 de la jambe) ou `"ouverture"` |
+| `entree.ote_niveau` | `0.62` | niveau de Fibonacci de l'ordre en mode `"ote"` (zone OTE : 0,62 – 0,786) |
 | `entree.rr_min` | `0.5` | R:R minimal jusqu'au TP |
 | `gestion.tp` | `"premier"` | TP unique : `"premier"` (premier niveau sur le chemin) ou `"crm"` (milieu du range) |
 | `alerte_setup` | `["D1"]` | unités dont on annonce le CRT dès qu'il se forme |

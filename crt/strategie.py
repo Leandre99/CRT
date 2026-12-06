@@ -64,6 +64,8 @@ class Entree:
     zone: tuple | None = None    # (bas, haut) de la zone d'entrée ltf
     rr: list = field(default_factory=list)   # R:R de chaque cible
     confirmation_ltf: bool = False   # prise de liquidité + impulsion avec imbalance avant la cassure
+    poche_contre: bool = False   # equal highs / lows pas encore balayés juste derrière l'entrée
+    range_ltf: bool = False      # deux CHoCH d'affilée sur l'unité ltf (marché en range)
     tp: float | None = None      # le TP unique du signal
     tp_nom: str = ""
     rr_tp: float = 0.0
@@ -225,6 +227,7 @@ class ContexteLtf:
         self.n = p["entree"]["pivot_ltf"]
         self.som, self.cre = st.pivots(ltf, self.n)
         self.atr = st.atr(ltf)
+        self.tend = st.tendance(ltf, self.n)
         self.epochs = ltf["epoch"].to_numpy()
         self.o, self.h, self.l, self.c = (ltf[k].to_numpy() for k in ("open", "high", "low", "close"))
 
@@ -344,9 +347,55 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
         # sessions : la cassure doit arriver pendant l'ouverture de Londres ou de New York
         if p["regles"].get("killzone") and not en_killzone(int(e[t]) + GRAN[ltf.unite]):
             continue
+        # deux CHoCH d'affilée sur l'unité ltf (dans la dernière bougie htf) : le marché hésite, range -> on ne trade pas
+        fen = ltf.tend[max(1, t - ratio + 1):t + 1]
+        avant = ltf.tend[max(0, t - ratio):t]
+        range_ = int(((fen != avant) & (avant != 0)).sum()) >= 2
+        if p["regles"].get("pas_de_range") and range_:
+            continue
         sl = (crt.ts_extreme if pe["sl"] == "ts" else sl_base) + (marge if s < 0 else -marge)
+        atr_t = float(ltf.atr.iloc[t])
+
+        def poche_contre(prix_e: float) -> bool:
+            """Equal highs (vente) / equal lows (achat) pas encore balayés juste derrière l'entrée : le prix ira
+            probablement les chercher (donc toucher le SL) avant de partir dans notre sens."""
+            piv = ltf.som if s < 0 else ltf.cre
+            ks = [q for q in range(max(0, t - 3 * ratio), t - n + 1) if piv[q]]
+            niv = []
+            for q in ks:
+                v = ltf.h[q] if s < 0 else ltf.l[q]
+                apres = ltf.h[q + 1:t + 1].max() if s < 0 else ltf.l[q + 1:t + 1].min()
+                if (apres < v) if s < 0 else (apres > v):        # pas encore balayé
+                    niv.append(v)
+            niv.sort()
+            poches = [max(a, b) if s < 0 else min(a, b) for a, b in zip(niv, niv[1:]) if abs(a - b) <= 0.1 * atr_t]
+            haut, bas = (sl + 0.5 * atr_t, prix_e) if s < 0 else (prix_e, sl - 0.5 * atr_t)
+            return any(min(bas, haut) <= v <= max(bas, haut) for v in poches)
+
+        def ok_poche(prix_e: float) -> tuple[bool, bool]:
+            contre = poche_contre(prix_e)
+            return (not (p["regles"].get("liquidite_contre") and contre)), contre
+
         if pe["mode"] == "choch":
-            return valider(ltf.c[t], sl, t, confirmation_ltf=confirme)
+            ok, contre = ok_poche(ltf.c[t])
+            if not ok:
+                continue
+            return valider(ltf.c[t], sl, t, confirmation_ltf=confirme, poche_contre=contre, range_ltf=range_)
+        if pe["mode"] == "ote":
+            # OTE (Fibonacci 0,62 - 0,786 de la jambe de cassure) : ordre limite au niveau choisi, SL au-delà du
+            # point protégé (l'extrême de la jambe), objectif : la liquidité externe (le bout de la jambe)
+            r = pe["ote_niveau"]
+            prix = liq + r * (sl_base - liq)
+            ok, contre = ok_poche(prix)
+            if not ok:
+                continue
+            zone = tuple(sorted((liq + 0.62 * (sl_base - liq), liq + 0.786 * (sl_base - liq))))
+            if (prix - ltf.c[t]) * s >= 0:
+                return valider(ltf.c[t], sl, t, zone=zone, confirmation_ltf=confirme, poche_contre=contre,
+                               range_ltf=range_)
+            return valider(prix, sl, t, liq=liq, limite=True, zone=zone, confirmation_ltf=confirme,
+                           poche_contre=contre, range_ltf=range_,
+                           expire=int(e[t]) + GRAN[ltf.unite] + pe["validite_zone"] * g)
         # zone : la dernière bougie de sens contraire au trade autour de l'extrême de la jambe (order block / MMZ)
         zc = k_ext
         for k in range(k_ext, max(k0, k_ext - 3) - 1, -1):
@@ -356,9 +405,14 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
         zone = (float(ltf.l[zc]), float(sl_base)) if s < 0 else (float(sl_base), float(ltf.h[zc]))
         proximal = zone[0] if s < 0 else zone[1]
         prix = proximal if pe["zone_entree"] == "proximal" else (zone[0] + zone[1]) / 2
+        ok, contre = ok_poche(prix)
+        if not ok:
+            continue
         if (prix - ltf.c[t]) * s >= 0:                       # la zone n'est pas meilleure que le prix actuel : au marché
-            return valider(ltf.c[t], sl, t, liq=None, zone=zone, confirmation_ltf=confirme)
+            return valider(ltf.c[t], sl, t, liq=None, zone=zone, confirmation_ltf=confirme, poche_contre=contre,
+                           range_ltf=range_)
         return valider(prix, sl, t, liq=liq, limite=True, zone=zone, confirmation_ltf=confirme,
+                       poche_contre=contre, range_ltf=range_,
                        expire=int(e[t]) + GRAN[ltf.unite] + pe["validite_zone"] * g)
     return (None, "pas_de_choch") if i_fin <= len(e) - 1 else (None, "attente")
 

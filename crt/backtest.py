@@ -60,7 +60,8 @@ def trades(code: str, htf_u: str, ltf_u: str, p: dict, dossier: str = "data",
         if ent is not None:
             ligne.update(date_entree=pd.to_datetime(ent.epoch, unit="s"), entree=ent.prix, sl=ent.sl,
                          tp=ent.tp, tp_nom=ent.tp_nom, rr_tp=ent.rr_tp, limite=ent.limite,
-                         confirmation_ltf=ent.confirmation_ltf, note=note(conf, ent)[1], session=en_killzone(ent.epoch),
+                         confirmation_ltf=ent.confirmation_ltf, range_ltf=ent.range_ltf,
+                         poche_contre=ent.poche_contre, note=note(conf, ent)[1], session=en_killzone(ent.epoch),
                          cibles=" / ".join(f"{n} {v:.2f}" for n, v in ent.cibles), rr=str(ent.rr))
             ligne.update(simuler(crt, ent, cl, p, spread))
         else:
@@ -131,7 +132,7 @@ def variantes(code: str, setups: list[dict], base: dict, dossier: str = "data") 
     return pd.DataFrame(lignes)
 
 
-REGLES_LTF = ("confirmation_ltf", "killzone")
+REGLES_LTF = ("confirmation_ltf", "killzone", "pas_de_range", "liquidite_contre")
 
 
 def comparer_regles(code: str, setups: list[dict], base: dict, dossier: str = "data") -> pd.DataFrame:

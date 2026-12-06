@@ -26,7 +26,8 @@ def bougies(ohlc: list[tuple], g: int = D1, t0: int = 1_700_006_400) -> pd.DataF
 
 # règles de confirmation désactivées : chaque test vérifie un mécanisme à la fois
 P = charger(fichier=Path("/nonexistent"), surcharges={"regles": {k: False for k in
-            ("niveau_cle", "premium_discount", "confirmation_ltf", "biais", "killzone")}})
+            ("niveau_cle", "premium_discount", "confirmation_ltf", "biais", "killzone", "pas_de_range",
+             "liquidite_contre")}})
 
 
 class DetectionCrt(unittest.TestCase):
@@ -123,6 +124,22 @@ class EntreeEtSimulation(unittest.TestCase):
         self.assertGreater(ent.prix, 103)                 # ordre au-dessus du prix de la cassure (meilleur prix de vente)
         self.assertGreater(ent.sl, ent.zone[1] - 1e-9)    # SL au-delà de la zone
         self.assertIsNotNone(ent.expire)
+
+    def test_entree_ote(self):
+        t0 = 1_700_006_400 - 1_700_006_400 % D1
+        ts = [(105, 107, 104, 106)] * 6 + [(106, 108, 105, 107), (107, 113, 106, 108), (108, 109, 104, 105),
+                                           (105, 106, 103, 104)] + [(104, 106, 103.5, 105)] * 14
+        apres = [(105, 108, 104.5, 107), (107, 108.5, 106, 106.5), (106.5, 107, 105, 105.5),
+                 (105.5, 106, 102, 102.5), (102.5, 103, 99, 99.5)] + [(99.5, 100, 95, 96)] * 19
+        ltf = bougies(ts + apres, g=H1)
+        ltf["epoch"] = t0 + D1 + np.arange(len(ltf)) * H1
+        p = _fusion(P, {"entree": {"rr_min": 0.0, "mode": "ote", "ote_niveau": 0.62, "marge_sl_atr": 0.0}})
+        ent, raison = chercher_entree(self._crt(t0), ContexteLtf(ltf, p, "H1"), p)
+        self.assertEqual(raison, "ok", raison)
+        self.assertTrue(ent.limite)
+        # jambe : sommet ent.sl, bout de la jambe = cible de liquidité ; ordre à 62 % du retracement
+        bas = ent.cibles[0][1]
+        self.assertAlmostEqual(ent.prix, bas + 0.62 * (ent.sl - bas))
 
     def test_invalide_si_le_prix_repasse_la_meche(self):
         t0 = 1_700_006_400 - 1_700_006_400 % D1

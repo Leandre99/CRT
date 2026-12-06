@@ -42,6 +42,7 @@ def ligne_confluences(conf: dict, ent=None) -> str:
     items = [(v, conf.get(k)) for k, v in NOMS_CONF.items()]
     if ent is not None:
         items.insert(2, ("confirmation LTF", ent.confirmation_ltf))
+        items += [("pas de range", not ent.range_ltf), ("pas de liquidité contre", not ent.poche_contre)]
     return "Checklist : " + "  ".join(f"{'✅' if ok else '❌'} {v}" for v, ok in items)
 
 
