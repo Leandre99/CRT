@@ -65,7 +65,8 @@ DEFAUT: dict = {
         "regle": "cloture",
         # Nombre de bougies « internes » tolérées entre la bougie de référence et la TS (types de CRT du PDF,
         # page 21 : une grande bougie, quelques petites bougies dedans, puis le balayage). 0 = CRT à 2 bougies.
-        "bougies_internes_max": 0,
+        # Backtest : 3 ajoute une dizaine de trades par an sur l'or, avec le même taux de gagnants.
+        "bougies_internes_max": 3,
         # Range minimal de la bougie de référence, en ATR 14 de l'unité htf (0 = aucun minimum).
         "range_min_atr": 0.0,
     },

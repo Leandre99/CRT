@@ -17,7 +17,8 @@ C'est toi qui décides de trader. Résultats du backtest : **[resultats/RAPPORT.
 
 **Les timeframes** (PDF CRT, page 10) : CRT Daily → entrée H1, CRT 4H → entrée M15, CRT 1H → entrée M5.
 
-**1. Le CRT** (PDF, pages 3 à 5) — sur deux bougies terminées :
+**1. Le CRT** (PDF, pages 3 à 5 et 21) — sur deux bougies terminées, ou une grande bougie suivie de 1 à 3 petites
+bougies restées dans son range :
 - la bougie 2 (la « TS ») dépasse le **haut (CRH)** ou le **bas (CRL)** de la bougie 1 avec sa **mèche** ;
 - puis elle **clôture à l'intérieur** du range de la bougie 1. Si son corps clôture au-delà : CRT invalide.
 - Balayage du haut → **VENTE** ; balayage du bas → **ACHAT**.
@@ -112,6 +113,7 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 | `setups` | D1 → H1 (killzone), D1 → H1 (imbalance), H4 → M15 | unité du CRT → unité d'entrée ; un setup peut avoir ses propres `reglages` |
 | `regles` | killzone seule obligatoire | `true` = règle exigée, `false` = seulement affichée dans la checklist |
 | `crt.regle` | `"cloture"` | `"cloture"` : la clôture de la TS revient dans le range ; `"corps"` : tout le corps |
+| `crt.bougies_internes_max` | `3` | petites bougies tolérées dans la bougie de référence avant le balayage (CRT à plusieurs bougies, PDF page 21) |
 | `entree.mode` | `"choch"` | `"choch"` (au marché à la cassure), `"fvg"` (ordre limite sur l'imbalance), `"zone"` (ordre limite sur la zone), `"ote"` (ordre limite au Fibonacci de la jambe) ou `"ouverture"` |
 | `entree.ote_niveau` | `0.62` | niveau de Fibonacci de l'ordre en mode `"ote"` (zone OTE : 0,62 – 0,786) |
 | `entree.rr_min` | `0.5` | R:R minimal jusqu'au TP |

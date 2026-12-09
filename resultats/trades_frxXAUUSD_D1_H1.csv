@@ -2,6 +2,7 @@ date_ts,sens,crh,crl,ts,raison,i_ts,niveau_cle,biais,premium_discount,tendance,l
 2025-12-16,ACHAT,4350.28,4285.62,4271.97,ok,7,False,False,False,False,False,,2025-12-17 06:00:00,4328.74,4296.98671283397,0.7554,CRH,0.76,False,True,False,False,B,False,CRH 4353.43,[0.76],True,cible1,0.7554,cible1,0.7554,cible1,0.7554,cible1,0.7554,cible1,0.7554,cible1,0.7554,cible1
 2025-12-18,VENTE,4348.79,4307.01,4374.54,invalide,9,True,False,True,False,True,ancien sommet,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2025-12-24,VENTE,4510.39,4431.04,4525.77,invalide,13,False,False,True,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
+2025-12-31,ACHAT,4527.96,4308.41,4274.8,ok,17,False,False,False,True,False,,2026-01-02 06:00:00,4374.84,4303.715552017288,0.6004,CRM,0.6,False,True,False,True,B,False,liquidité externe H1 4381.82 / CRM 4418.18 / CRH 4527.96 / liquidité D1 4549.91,"[0.09, 0.6, 2.14, 2.44]",True,cible1,0.092,cible1,0.6004,cible1,0.9657,temps,0.6004,cible1,0.9657,temps,0.0269,be
 2026-01-02,VENTE,4373.2,4274.8,4402.28,invalide,18,False,False,False,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-01-07,ACHAT,4500.41,4428.01,4423.66,invalide,21,False,False,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-01-08,ACHAT,4495.87,4423.66,4407.97,ok,22,False,False,False,True,False,,2026-01-09 13:00:00,4482.85,4460.898471500367,0.5646,CRH,0.56,False,False,False,False,C,True,CRH 4495.87 / liquidité externe H1 4500.41,"[0.56, 0.77]",True,cible1,0.5646,cible1,0.7677,cible1,0.7677,cible1,0.5646,cible1,0.5646,cible1,0.6662,cible2
@@ -30,6 +31,7 @@ date_ts,sens,crh,crl,ts,raison,i_ts,niveau_cle,biais,premium_discount,tendance,l
 2026-04-15,VENTE,4850.84,4751.92,4871.25,ok,90,True,False,True,False,True,ancien sommet,2026-04-16 13:00:00,4795.48,4839.2116765548335,-1.0,CRL,0.98,False,False,False,False,A,True,CRL 4751.92 / liquidité D1 4664.87,"[0.98, 2.95]",True,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl
 2026-04-16,ACHAT,4871.25,4787.36,4773.84,invalide,91,False,True,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-04-20,ACHAT,4889.14,4768.06,4745.4,ok,93,False,True,False,True,False,,2026-04-21 11:00:00,4794.67,4772.271775382548,-1.0,CRM,1.47,False,False,True,False,B,False,CRM 4828.60 / liquidité externe H1 4833.11 / CRH 4889.14,"[1.47, 1.67, 4.13]",True,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl
+2026-04-23,ACHAT,4830.87,4668.91,4664.53,invalide,96,True,True,True,True,True,ancien creux,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-04-24,ACHAT,4752.99,4664.53,4658.21,pas_de_choch,97,False,True,True,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-04-29,ACHAT,4701.35,4555.1,4510.35,ok,100,False,True,True,False,False,,2026-04-30 06:00:00,4589.6,4540.079694373378,0.7657,CRM,0.77,False,True,False,False,A+,False,liquidité externe H1 4607.69 / CRM 4628.23 / CRH 4701.35 / liquidité D1 4800.30,"[0.35, 0.77, 2.23, 4.21]",True,cible1,0.3544,cible1,0.7657,cible1,-1.0,sl,0.7657,cible1,-1.0,sl,0.3707,be
 2026-05-01,VENTE,4646.74,4541.03,4660.02,ok,102,False,False,False,True,False,,2026-05-04 06:00:00,4588.74,4619.501758060332,1.5182,CRL,1.52,False,False,True,False,C,False,liquidité externe H1 4560.53 / CRL 4541.03 / liquidité D1 4510.35,"[0.89, 1.52, 2.5]",True,cible1,0.8924,cible1,1.5182,cible1,2.5027,cible1,0.8924,cible1,1.5182,cible1,1.6378,cible3
@@ -38,6 +40,7 @@ date_ts,sens,crh,crl,ts,raison,i_ts,niveau_cle,biais,premium_discount,tendance,l
 2026-05-20,ACHAT,4589.18,4465.13,4453.85,pas_de_choch,115,True,True,True,False,False,Classic V W1,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-05-21,VENTE,4552.62,4453.85,4570.75,invalide,116,False,False,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-05-28,ACHAT,4525.82,4401.79,4366.88,rr_faible,121,False,True,True,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
+2026-06-03,ACHAT,4545.91,4448.09,4424.21,ok,125,True,True,False,False,False,Classic V,2026-06-04 11:00:00,4511.89,4457.902494718881,-1.0,CRH,0.62,False,False,False,False,A,False,CRH 4545.91 / liquidité D1 4579.16,"[0.62, 1.23]",True,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl,-1.0,sl
 2026-06-04,VENTE,4496.64,4424.21,4515.39,rate,126,False,False,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-06-08,ACHAT,4475.66,4311.92,4268.88,invalide,128,False,True,True,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-06-11,VENTE,4228.22,4024.03,4246.47,invalide,131,False,False,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
@@ -46,6 +49,7 @@ date_ts,sens,crh,crl,ts,raison,i_ts,niveau_cle,biais,premium_discount,tendance,l
 2026-07-01,VENTE,4063.32,3944.44,4114.77,invalide,145,True,True,False,True,False,Classic A,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-07-06,VENTE,4195.31,4123.18,4202.23,rate,148,False,True,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-07-09,VENTE,4133.97,4021.92,4138.06,ok,151,False,True,True,True,False,,2026-07-10 08:00:00,4098.06,4135.470853589494,0.5214,CRM,0.52,False,True,False,False,A+,True,liquidité externe H1 4094.26 / CRM 4077.95 / CRL 4021.92 / liquidité D1 3959.58,"[0.09, 0.52, 2.0, 3.65]",True,cible1,0.0899,cible1,0.5214,cible1,2.0031,cible1,0.5214,cible1,2.0031,cible1,0.0229,be
+2026-07-16,ACHAT,4101.98,3985.7,3969.75,invalide,156,False,False,True,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-07-17,ACHAT,4061.08,3969.75,3959.92,pas_de_choch,157,False,False,True,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-07-20,VENTE,4023.73,3959.92,4040.42,invalide,158,False,True,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-07-24,ACHAT,4141.01,4040.37,4022.17,pas_de_choch,162,False,False,False,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
@@ -83,6 +87,7 @@ date_ts,sens,crh,crl,ts,raison,i_ts,niveau_cle,biais,premium_discount,tendance,l
 2026-10-21,ACHAT,4155.45,4111.71,4105.33,invalide,225,False,False,True,False,True,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-10-28,VENTE,4065.66,3989.52,4082.49,rr_faible,230,False,True,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-11-06,ACHAT,4146.97,4061.38,4029.49,rate,237,False,False,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
+2026-11-16,ACHAT,4000.46,3852.74,3832.8,invalide,243,False,False,True,False,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-11-25,ACHAT,3678.15,3546.83,3427.02,rr_faible,250,True,False,True,False,True,Classic V ; ancien creux,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-11-26,VENTE,3590.82,3427.02,3607.19,invalide,251,False,True,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,
 2026-11-30,VENTE,3685.26,3557.97,3704.33,pas_de_choch,253,False,True,False,True,False,,,,,,,,,,,,,False,,,,,,,,,,,,,,,,

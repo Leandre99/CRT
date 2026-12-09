@@ -67,7 +67,7 @@ class DetectionCrt(unittest.TestCase):
         # grande bougie 90-110, deux petites bougies dedans, puis la TS balaie 110 et clôture à 109 :
         # au-dessus du range des deux petites (95-108 et 96-104), donc CRT seulement avec la grande bougie en référence
         df = bougies([(100, 110, 90, 105), (105, 108, 95, 100), (100, 104, 96, 102), (102, 114, 101, 109)])
-        self.assertIsNone(detecter_crt(df, 3, P, unite="D1"))
+        self.assertIsNone(detecter_crt(df, 3, _fusion(P, {"crt": {"bougies_internes_max": 0}}), unite="D1"))
         c = detecter_crt(df, 3, _fusion(P, {"crt": {"bougies_internes_max": 3}}), unite="D1")
         self.assertEqual((c.i_ref, c.crh, c.crl, c.sens), (0, 110, 90, -1))
 

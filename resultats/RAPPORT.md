@@ -63,6 +63,18 @@ trades que ceux de la killzone : **les deux déclencheurs ensemble** (un seul tr
 donnent **24 trades, 79 % de gagnants, +12,9 R sur l'année**, au pire −3 R. C'est le nouveau réglage par défaut.
 En H4 → M15, l'entrée sur l'imbalance est autour de zéro : non activée.
 
+## Plus de trades (9 décembre)
+
+Sur l'or, le bot prend en tout environ 51 trades par an (D1 + H4), avec 71 % de gagnants. Pistes testées pour en
+prendre plus :
+- **CRT à plusieurs bougies** (une grande bougie, jusqu'à 3 petites bougies dedans, puis le balayage, PDF page 21) :
+  **61 trades, 70 % de gagnants, +19 R**, au pire −3 R ; stable sur les deux moitiés de l'année. **Retenu.**
+- Killzones élargies (6h-11h, 12h-17h UTC) : 64 trades mais 66 % de gagnants et moins de gains. Non retenu.
+- Ajouter la session asiatique : 94 trades mais 49 % de gagnants, perdant. Non retenu.
+- Entrée sur l'imbalance aussi en H4 : 91 trades, 57 % de gagnants, gains en baisse. Non retenu.
+- Fenêtre d'entrée de deux bougies au lieu d'une : 56 trades, 68 % de gagnants. Non retenu.
+- CRT H4 → entrée H1 : presque aucun trade.
+
 ## Réglage par défaut (or)
 
 Trois déclencheurs : CRT D1 → cassure H1 en killzone (au marché) ; CRT D1 → ordre limite sur l'imbalance H1 (TP sur
