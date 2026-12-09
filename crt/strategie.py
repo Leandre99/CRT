@@ -233,10 +233,8 @@ class ContexteLtf:
 
 
 def spread_pour(code: str, p: dict, ltf: ContexteLtf) -> float:
-    """Spread du marché : valeur de config, sinon une fraction de l'ATR médian de l'unité d'entrée."""
-    if code in p["spread"]:
-        return float(p["spread"][code])
-    return float(p.get("spread_defaut_atr", 0.0) * np.nanmedian(ltf.atr.to_numpy()[-500:]))
+    """Spread du marché (config), 0 s'il n'est pas renseigné."""
+    return float(p["spread"].get(code, 0.0))
 
 
 def _cibles(crt: Crt, prix: float, risque: float, liq: float | None, ltf_u: str, extra: list | None = None) -> list:

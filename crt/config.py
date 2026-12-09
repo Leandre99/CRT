@@ -14,21 +14,8 @@ RACINE = Path(__file__).resolve().parent.parent
 FICHIER = RACINE / "config.json"
 
 DEFAUT: dict = {
-    # nom affiché -> code Deriv (les marchés de Trenbot + le Bitcoin)
-    "marches": {
-        "Or": "frxXAUUSD",
-        "BTC/USD": "cryBTCUSD",
-        "Step Index": "stpRNG",
-        "Volatility 10": "R_10", "Volatility 25": "R_25", "Volatility 50": "R_50", "Volatility 75": "R_75",
-        "Volatility 100": "R_100",
-        "Volatility 10 (1s)": "1HZ10V", "Volatility 15 (1s)": "1HZ15V", "Volatility 25 (1s)": "1HZ25V",
-        "Volatility 50 (1s)": "1HZ50V", "Volatility 75 (1s)": "1HZ75V", "Volatility 100 (1s)": "1HZ100V",
-    },
-    # Marchés qui envoient des signaux Telegram (les autres restent dans le backtest hebdomadaire).
-    # Backtest déc. 2025 -> déc. 2026 : seul l'or est positif de façon stable ; BTC/USD est négatif et les indices
-    # synthétiques donnent des résultats dispersés autour de zéro (prix générés par algorithme : pas de vraie
-    # liquidité). Pour en ajouter un : "signaux_marches": ["Or", "Volatility 10"]. Liste vide = tous.
-    "signaux_marches": ["Or"],
+    # nom affiché -> code Deriv : l'or uniquement (seul marché positif de façon stable au backtest)
+    "marches": {"Or": "frxXAUUSD"},
 
     # Couples surveillés : le CRT se lit sur « htf », l'entrée se fait sur « ltf ».
     # Correspondance du PDF CRT (page 10 « Processus HTF to LTF ») : CRT Daily -> entrée 1h (ou 30m),
@@ -122,10 +109,8 @@ DEFAUT: dict = {
         "sortie": "tp",               # gestion résumée par le backtest
     },
 
-    # Spread estimé par marché (unités de prix), compté dans le backtest et le R:R.
-    # Marché absent de la liste : spread estimé à « spread_defaut_atr » fois l'ATR médian de l'unité d'entrée.
-    "spread": {"frxXAUUSD": 0.4, "cryBTCUSD": 20.0},
-    "spread_defaut_atr": 0.03,
+    # Spread estimé (unités de prix), compté dans le backtest et le R:R.
+    "spread": {"frxXAUUSD": 0.4},
 
     "backtest": {"jours": 730},
 

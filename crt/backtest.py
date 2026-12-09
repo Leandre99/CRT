@@ -212,7 +212,7 @@ def main() -> None:
                 print("CRT détectés :", len(df), "| raisons :", df["raison"].value_counts().to_dict())
             regles = tuple(k for k in REGLES_HTF if ps["regles"].get(k)) + tuple(ps["filtres"]["obligatoires"])
             print(json.dumps(resume(df, regles), indent=1, ensure_ascii=False, default=str))
-            if a.graphiques and not df.empty and nom in (p.get("signaux_marches") or [nom]):
+            if a.graphiques and not df.empty:
                 from .graphique import dessiner_trades
                 dessiner_trades(df, code, s["htf"], s["ltf"], ps, a.dossier, a.graphiques)
         for (hu, lu), liste in par_couple.items():

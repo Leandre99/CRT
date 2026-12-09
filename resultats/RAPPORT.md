@@ -78,13 +78,6 @@ forme de checklist (✅ / ❌) avec une note.
 Ensemble : environ 44 trades par an sur l'or, près de 7 sur 10 gagnants. La note (C, B, A, A+) n'est pas encore
 validée : sur si peu de trades, une meilleure note ne donne pas clairement plus de gagnants.
 
-## Les autres marchés
-
-Avec le même réglage, les résultats des indices synthétiques et du BTC partent dans tous les sens (de −13 R à +20 R
-selon l'indice et l'unité), et les killzones n'ont aucun sens sur des marchés ouverts 24h/24 qui ne suivent pas les
-sessions de Londres et New York. Le BTC est négatif. **Seul l'or envoie des signaux par défaut** (`signaux_marches`).
-Détail : `marches_defaut.csv`.
-
 ## À lire avant de trader
 
 - **Un an de données et quelques dizaines de trades** : ces chiffres montrent que la méthode tient la route sur l'or,

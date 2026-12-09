@@ -1,6 +1,6 @@
 # CRT — bot de signaux Candle Range Theory
 
-Bot de **signaux** (marchés Deriv : l'or, le BTC/USD et les indices de Trenbot) basé sur la méthode **CRT** de Civ Money Maker (PDF « CRT Concept » et livre
+Bot de **signaux sur l'or** (XAU/USD, données Deriv) basé sur la méthode **CRT** de Civ Money Maker (PDF « CRT Concept » et livre
 « How to become a Money Maker »). Il **ne prend aucune position** : il analyse les marchés et t'envoie sur Telegram :
 
 1. 🟡 une **alerte** dès qu'un CRT se forme en Daily (sens attendu, CRH / CRM / CRL, graphique) ;
@@ -109,8 +109,6 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 
 | Clé | Par défaut | Rôle |
 |---|---|---|
-| `marches` | or, BTC/USD, Step Index, Volatility… | nom affiché → code Deriv (tous backtestés chaque semaine) |
-| `signaux_marches` | `["Or"]` | marchés qui envoient des signaux (liste vide = tous) |
 | `setups` | D1 → H1 (killzone), D1 → H1 (imbalance), H4 → M15 | unité du CRT → unité d'entrée ; un setup peut avoir ses propres `reglages` |
 | `regles` | killzone seule obligatoire | `true` = règle exigée, `false` = seulement affichée dans la checklist |
 | `crt.regle` | `"cloture"` | `"cloture"` : la clôture de la TS revient dans le range ; `"corps"` : tout le corps |
@@ -120,9 +118,6 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 | `gestion.tp` | `"premier"` | TP unique : `"premier"` (premier niveau sur le chemin), `"crm"` (milieu du range), `"externe"` (liquidité externe) ou `"egaux"` (equal highs / lows) |
 | `alerte_setup` | `["D1"]` | unités dont on annonce le CRT dès qu'il se forme |
 
-> ⚠️ Au backtest, seul l'or est positif de façon stable. Le BTC/USD est négatif et les indices synthétiques (prix
-> générés par un algorithme, sans vraie liquidité) donnent des résultats dispersés autour de zéro : voir le rapport
-> avant d'en ajouter un à `signaux_marches`.
 
 ---
 

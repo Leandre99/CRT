@@ -94,8 +94,7 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
     maintenant = time.time() if maintenant is None else maintenant
     premier = "envoyes" not in etat                           # premier passage : on note sans envoyer (pas de vieux signaux)
     envoyes = etat.setdefault("envoyes", {})
-    actifs = cfg.get("signaux_marches") or list(cfg["marches"])
-    marches = {nom: code for nom, code in cfg["marches"].items() if nom in actifs}
+    marches = cfg["marches"]
     unites = {u for s in cfg["setups"] for u in (s["htf"], s["ltf"], SUPERIEURE.get(s["htf"], "D1"))} - {"W1"}
     unites |= {"D1"} if any(SUPERIEURE.get(s["htf"]) == "W1" for s in cfg["setups"]) else set()
     htfs = {s["htf"] for s in cfg["setups"]} | {SUPERIEURE.get(s["htf"]) for s in cfg["setups"]}
