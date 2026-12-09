@@ -70,6 +70,23 @@ def trades(code: str, htf_u: str, ltf_u: str, p: dict, dossier: str = "data",
     return pd.DataFrame(lignes)
 
 
+def ensemble(liste: list) -> pd.Series:
+    """Résultats de plusieurs déclencheurs sur les mêmes CRT : un seul trade par CRT, celui qui entre le premier."""
+    lignes = []
+    for s, ps, df in liste:
+        if df.empty or "declenche" not in df:
+            continue
+        g = ps["gestion"]["sortie"]
+        d = df[df["declenche"] == True]  # noqa: E712
+        for f in tuple(k for k in REGLES_HTF if ps["regles"].get(k)) + tuple(ps["filtres"]["obligatoires"]):
+            d = d[d[f]]
+        lignes.append(d[["date_ts", "date_entree", g]].rename(columns={g: "R"}))
+    if not lignes:
+        return pd.Series(dtype=float)
+    t = pd.concat(lignes).sort_values("date_entree").drop_duplicates("date_ts")
+    return t.set_index("date_ts")["R"].sort_index()
+
+
 def stats(r: pd.Series) -> dict:
     """Statistiques d'une série de résultats en R (trades terminés seulement)."""
     r = r.dropna().astype(float)
@@ -179,21 +196,30 @@ def main() -> None:
     out = Path(a.sortie)
     out.mkdir(exist_ok=True)
     for nom, code in p["marches"].items():
+        par_couple: dict = {}
         for s in p["setups"]:
+            ps = _fusion(p, s.get("reglages", {}))
             try:
-                df = trades(code, s["htf"], s["ltf"], p, a.dossier)
+                df = trades(code, s["htf"], s["ltf"], ps, a.dossier)
             except FileNotFoundError as e:
                 print(f"\n=== {nom} : données absentes ({e}) ===")
                 continue
-            df.to_csv(out / f"trades_{code}_{s['htf']}_{s['ltf']}.csv", index=False)
-            print(f"\n=== {nom} : CRT {s['htf']} -> entrée {s['ltf']} ===")
+            par_couple.setdefault((s["htf"], s["ltf"]), []).append((s, ps, df))
+            suffixe = f"_{s['nom']}" if s.get("nom") else ""
+            df.to_csv(out / f"trades_{code}_{s['htf']}_{s['ltf']}{suffixe}.csv", index=False)
+            print(f"\n=== {nom} : CRT {s['htf']} -> entrée {s['ltf']}{' (' + s['nom'] + ')' if s.get('nom') else ''} ===")
             if not df.empty:
                 print("CRT détectés :", len(df), "| raisons :", df["raison"].value_counts().to_dict())
-            regles = tuple(k for k in REGLES_HTF if p["regles"].get(k)) + tuple(p["filtres"]["obligatoires"])
+            regles = tuple(k for k in REGLES_HTF if ps["regles"].get(k)) + tuple(ps["filtres"]["obligatoires"])
             print(json.dumps(resume(df, regles), indent=1, ensure_ascii=False, default=str))
             if a.graphiques and not df.empty and nom in (p.get("signaux_marches") or [nom]):
                 from .graphique import dessiner_trades
-                dessiner_trades(df, code, s["htf"], s["ltf"], p, a.dossier, a.graphiques)
+                dessiner_trades(df, code, s["htf"], s["ltf"], ps, a.dossier, a.graphiques)
+        for (hu, lu), liste in par_couple.items():
+            if len(liste) < 2:
+                continue
+            print(json.dumps({f"ensemble CRT {hu} -> {lu} (un trade par CRT)": stats(ensemble(liste))},
+                             ensure_ascii=False))
         if a.regles:
             r = comparer_regles(code, p["setups"], p, a.dossier)
             if not r.empty:

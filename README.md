@@ -42,6 +42,11 @@ C'est toi qui décides de trader. Résultats du backtest : **[resultats/RAPPORT.
 - **pas de liquidité contre** : pas d'equal highs / lows non balayés juste derrière l'entrée (le prix irait les
   chercher en touchant le SL).
 
+**Second déclencheur sur le CRT Daily** (vidéo SMC) : après la cassure H1, **ordre limite sur l'imbalance** laissée par
+l'impulsion, SL au-delà du point protégé, **TP sur la liquidité externe** (le plus proche des anciens creux / sommets
+pas encore balayés), sans condition de killzone. Le bot n'envoie qu'un signal par CRT : le premier déclencheur qui
+se présente. Au backtest, les deux ensemble : 24 trades sur un an d'or, 79 % de gagnants.
+
 Pourquoi seule la killzone est obligatoire : avec les cinq règles exigées en même temps, il ne reste **aucun trade**
 sur un an d'or. Voir [resultats/RAPPORT.md](resultats/RAPPORT.md).
 
@@ -106,13 +111,13 @@ Crée `config.json` à la racine avec seulement ce que tu veux changer. Exemple 
 |---|---|---|
 | `marches` | or, BTC/USD, Step Index, Volatility… | nom affiché → code Deriv (tous backtestés chaque semaine) |
 | `signaux_marches` | `["Or"]` | marchés qui envoient des signaux (liste vide = tous) |
-| `setups` | D1 → H1, H4 → M15 | unité du CRT → unité d'entrée (H1 → M5 possible, pas encore testé) |
+| `setups` | D1 → H1 (killzone), D1 → H1 (imbalance), H4 → M15 | unité du CRT → unité d'entrée ; un setup peut avoir ses propres `reglages` |
 | `regles` | killzone seule obligatoire | `true` = règle exigée, `false` = seulement affichée dans la checklist |
 | `crt.regle` | `"cloture"` | `"cloture"` : la clôture de la TS revient dans le range ; `"corps"` : tout le corps |
-| `entree.mode` | `"choch"` | `"choch"` (au marché à la cassure), `"zone"` (ordre limite sur la zone), `"ote"` (ordre limite au Fibonacci 0,62 de la jambe) ou `"ouverture"` |
+| `entree.mode` | `"choch"` | `"choch"` (au marché à la cassure), `"fvg"` (ordre limite sur l'imbalance), `"zone"` (ordre limite sur la zone), `"ote"` (ordre limite au Fibonacci de la jambe) ou `"ouverture"` |
 | `entree.ote_niveau` | `0.62` | niveau de Fibonacci de l'ordre en mode `"ote"` (zone OTE : 0,62 – 0,786) |
 | `entree.rr_min` | `0.5` | R:R minimal jusqu'au TP |
-| `gestion.tp` | `"premier"` | TP unique : `"premier"` (premier niveau sur le chemin) ou `"crm"` (milieu du range) |
+| `gestion.tp` | `"premier"` | TP unique : `"premier"` (premier niveau sur le chemin), `"crm"` (milieu du range), `"externe"` (liquidité externe) ou `"egaux"` (equal highs / lows) |
 | `alerte_setup` | `["D1"]` | unités dont on annonce le CRT dès qu'il se forme |
 
 > ⚠️ Au backtest, seul l'or est positif de façon stable. Le BTC/USD est négatif et les indices synthétiques (prix

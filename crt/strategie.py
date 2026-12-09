@@ -239,20 +239,43 @@ def spread_pour(code: str, p: dict, ltf: ContexteLtf) -> float:
     return float(p.get("spread_defaut_atr", 0.0) * np.nanmedian(ltf.atr.to_numpy()[-500:]))
 
 
-def _cibles(crt: Crt, prix: float, risque: float, liq: float | None, ltf_u: str) -> list:
+def _cibles(crt: Crt, prix: float, risque: float, liq: float | None, ltf_u: str, extra: list | None = None) -> list:
     """TP posés sur des niveaux du graphique, du plus proche au plus loin, au-delà du prix d'entrée."""
     s = crt.sens
     fin = "CRL" if s < 0 else "CRH"
     brutes = [(f"liquidité {ltf_u}", liq), ("CRM", crt.crm), (fin, crt.tp2),
-              (f"liquidité {crt.unite}", crt.cible_htf)]
+              (f"liquidité {crt.unite}", crt.cible_htf)] + list(extra or [])
     out = []
     for nom, niv in sorted(((n, v) for n, v in brutes if v is not None and (v - prix) * s > 0),
                            key=lambda x: (x[1] - prix) * s):
         if out and abs(niv - out[-1][1]) < 0.15 * risque:      # deux niveaux presque confondus : on garde le plus loin
-            out[-1] = (nom if nom in ("CRM", fin) else out[-1][0], niv)
+            garde = nom if nom in ("CRM", fin) or out[-1][0] not in ("CRM", fin) else out[-1][0]
+            out[-1] = (garde, niv)
             continue
         out.append((nom, float(niv)))
     return out
+
+
+def liquidite_externe(ltf: "ContexteLtf", s: int, i: int, prix: float, retro: int) -> tuple[float | None, float | None]:
+    """Vidéo SMC : (liquidité externe, equal highs/lows) au-delà du prix, dans le sens du trade.
+    Liquidité externe : le plus proche des anciens creux (vente) / sommets (achat) pas encore balayés.
+    Equal lows / highs : deux de ces creux (sommets) au même niveau, à 0,1 ATR près."""
+    n = ltf.n
+    piv = ltf.cre if s < 0 else ltf.som
+    niv = []
+    for q in range(max(0, i - retro), i - n + 1):
+        if not piv[q]:
+            continue
+        v = ltf.l[q] if s < 0 else ltf.h[q]
+        apres = ltf.l[q + 1:i + 1].min() if s < 0 else ltf.h[q + 1:i + 1].max()
+        if ((apres > v) if s < 0 else (apres < v)) and (v - prix) * s > 0:
+            niv.append(float(v))
+    if not niv:
+        return None, None
+    niv.sort(key=lambda v: (v - prix) * s)
+    atr = float(ltf.atr.iloc[i])
+    egaux = [b for a, b in zip(niv, niv[1:]) if abs(a - b) <= 0.1 * atr]
+    return niv[0], (egaux[0] if egaux else None)
 
 
 def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) -> tuple[Entree | None, str]:
@@ -283,14 +306,33 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
         risque = (prix - sl) * s
         if not risque > 0:
             return None, "sl_invalide"
-        cibles = _cibles(crt, prix, risque, liq, ltf.unite)
+        ext, egal = liquidite_externe(ltf, s, i, prix, 3 * ratio)
+        extra = [(f"liquidité externe {ltf.unite}", ext), (f"equal {'lows' if s < 0 else 'highs'} {ltf.unite}", egal)]
+        cibles = _cibles(crt, prix, risque, liq, ltf.unite, extra)
         if not cibles:
             return None, "rate"
         rr = [((v - prix) * s - spread) / (risque + spread) for _, v in cibles]
-        # TP unique : la première cible (liquidité ltf, TP1 du livre) ou le CRM (TP1 du PDF CRT)
-        k = 0
-        if p["gestion"]["tp"] == "crm":
-            k = next((j for j, (nom, _) in enumerate(cibles) if nom == "CRM"), 0)
+        # TP unique : "premier" (premier niveau sur le chemin), "crm" (milieu du range, TP1 du PDF CRT),
+        # "externe" (liquidité externe ltf) ou "egaux" (equal lows / highs) - vidéo SMC
+        noms = [nom for nom, _ in cibles]
+        fin = "CRL" if s < 0 else "CRH"
+        base = [j for j, nom in enumerate(noms) if not nom.startswith(("liquidité externe", "equal"))]
+
+        def indice(prefixe: str) -> int | None:
+            return next((j for j, nom in enumerate(noms) if nom.startswith(prefixe)), None)
+
+        choix = p["gestion"]["tp"]
+        if choix == "externe":
+            k = indice("liquidité externe")
+        elif choix == "egaux":
+            k = indice("equal")
+        elif choix == "crm":
+            k = indice("CRM")
+            k = indice(fin) if k is None else k                 # prix déjà au-delà du milieu : bout du range
+        else:
+            k = base[0] if base else None
+        if k is None:                                           # cible demandée absente : premier niveau habituel
+            k = base[0] if base else 0
         if rr[k] < pe["rr_min"]:
             return None, "rr_faible"
         return Entree(prix=float(prix), sl=float(sl), cibles=cibles, i=i, epoch=int(e[i]),
@@ -393,6 +435,29 @@ def chercher_entree(crt: Crt, ltf: ContexteLtf, p: dict, spread: float = 0.0) ->
             if (prix - ltf.c[t]) * s >= 0:
                 return valider(ltf.c[t], sl, t, zone=zone, confirmation_ltf=confirme, poche_contre=contre,
                                range_ltf=range_)
+            return valider(prix, sl, t, liq=liq, limite=True, zone=zone, confirmation_ltf=confirme,
+                           poche_contre=contre, range_ltf=range_,
+                           expire=int(e[t]) + GRAN[ltf.unite] + pe["validite_zone"] * g)
+        if pe["mode"] == "fvg":
+            # imbalance de l'impulsion (vidéo SMC) : ordre limite sur le bord le plus proche du dernier FVG pas encore
+            # comblé, SL au-delà du point protégé (l'extrême de la jambe)
+            gaps = []
+            for q in range(k_ext + 1, t):
+                if s < 0 and ltf.l[q - 1] > ltf.h[q + 1]:
+                    bas_g, haut_g = ltf.h[q + 1], ltf.l[q - 1]
+                    if ltf.h[q + 2:t + 1].max(initial=-np.inf) < bas_g:
+                        gaps.append((float(bas_g), float(haut_g)))
+                elif s > 0 and ltf.h[q - 1] < ltf.l[q + 1]:
+                    bas_g, haut_g = ltf.h[q - 1], ltf.l[q + 1]
+                    if ltf.l[q + 2:t + 1].min(initial=np.inf) > haut_g:
+                        gaps.append((float(bas_g), float(haut_g)))
+            if not gaps:
+                continue
+            zone = gaps[-1]
+            prix = zone[0] if s < 0 else zone[1]
+            ok, contre = ok_poche(prix)
+            if not ok:
+                continue
             return valider(prix, sl, t, liq=liq, limite=True, zone=zone, confirmation_ltf=confirme,
                            poche_contre=contre, range_ltf=range_,
                            expire=int(e[t]) + GRAN[ltf.unite] + pe["validite_zone"] * g)

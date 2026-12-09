@@ -49,9 +49,25 @@ l'a déjà dépassé.
 Les trois sont disponibles en option (`regles.pas_de_range`, `regles.liquidite_contre`, `entree.mode: "ote"`) et les
 deux filtres apparaissent dans la checklist de chaque signal.
 
+## Les autres idées de la vidéo SMC (testées le 9 décembre)
+
+- **Entrée sur l'imbalance** : après la cassure H1, ordre limite sur le bord du dernier FVG laissé par l'impulsion,
+  SL au-delà du point protégé.
+- **TP sur la liquidité externe** : le plus proche des anciens creux (vente) / sommets (achat) pas encore balayés.
+- **TP sur les equal highs / equal lows** : quasiment jamais présents sur l'or en H1 / M15 (moins de 10 % des
+  trades), donc sans effet mesurable.
+
+Résultat : **entrée sur l'imbalance + TP sur la liquidité externe, sur un CRT Daily, sans killzone** donne 13 trades,
+77 % de gagnants, +0,55 R par trade, au pire −1 R, positif sur les deux moitiés de l'année. Ce sont en partie d'autres
+trades que ceux de la killzone : **les deux déclencheurs ensemble** (un seul trade par CRT, le premier qui entre)
+donnent **24 trades, 79 % de gagnants, +12,9 R sur l'année**, au pire −3 R. C'est le nouveau réglage par défaut.
+En H4 → M15, l'entrée sur l'imbalance est autour de zéro : non activée.
+
 ## Réglage par défaut (or)
 
-Killzone obligatoire ; les autres règles sont affichées dans chaque signal sous forme de checklist (✅ / ❌) avec une note.
+Trois déclencheurs : CRT D1 → cassure H1 en killzone (au marché) ; CRT D1 → ordre limite sur l'imbalance H1 (TP sur
+la liquidité externe) ; CRT H4 → cassure M15 en killzone. Les autres règles sont affichées dans chaque signal sous
+forme de checklist (✅ / ❌) avec une note.
 
 - **CRT D1 → entrée H1** : 17 trades sur l'année, **76 % de gagnants**, +0,42 R par trade, plus forte baisse −2 R.
   Positif sur les deux moitiés de l'année.

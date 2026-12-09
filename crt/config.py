@@ -39,7 +39,16 @@ DEFAUT: dict = {
     # Correspondances de son PDF (page 10) : CRT Daily -> entrée 1h, CRT 4H -> entrée 15m, CRT 1H -> entrée 5m.
     # CRT 1H -> entrée M5 est codé mais pas encore testé (Deriv limite le téléchargement de l'historique M5) :
     # pour l'activer, ajouter {"htf": "H1", "ltf": "M5"}.
-    "setups": [{"htf": "D1", "ltf": "H1"}, {"htf": "H4", "ltf": "M15"}],
+    # Un setup peut avoir ses propres réglages ("reglages", fusionnés avec le reste de la config) : c'est un
+    # déclencheur de plus sur les mêmes CRT. Le bot n'envoie qu'un signal par CRT (le premier qui se présente).
+    # Le 2e setup : entrée sur l'imbalance de l'impulsion (vidéo SMC), TP sur la liquidité externe, sans killzone ;
+    # au backtest il trouve 7 trades de plus par an que la killzone seule, avec le même taux de gagnants.
+    "setups": [
+        {"htf": "D1", "ltf": "H1"},
+        {"htf": "D1", "ltf": "H1", "nom": "imbalance",
+         "reglages": {"entree": {"mode": "fvg"}, "gestion": {"tp": "externe"}, "regles": {"killzone": False}}},
+        {"htf": "H4", "ltf": "M15"},
+    ],
 
     # Règles de sa méthode. true = obligatoire ; false = seulement affichée dans la checklist du signal (✅ / ❌),
     # qui donne aussi une note de qualité (C, B, A, A+). Backtest sur l'or (resultats/RAPPORT.md) : avec les cinq

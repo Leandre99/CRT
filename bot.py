@@ -21,7 +21,7 @@ from pathlib import Path
 
 from crt import notifier
 from crt.backtest import aligner
-from crt.config import FICHIER, RACINE, charger
+from crt.config import FICHIER, RACINE, _fusion, charger
 from crt.data import GRAN, recentes, regrouper, terminees
 from crt.strategie import (SUPERIEURE, ContexteHtf, ContexteLtf, chercher_entree, confluences, detecter_crt,
                            filtres_ok, regles_htf_ok, spread_pour)
@@ -56,7 +56,7 @@ def message_setup(nom: str, s: dict, crt, conf: dict) -> str:
             f"Sens attendu : {crt.nom_sens} ({cote} de la bougie précédente a été balayé)\n"
             f"CRH {prix(crt.crh)} | CRM {prix(crt.crm)} | CRL {prix(crt.crl)}\n"
             f"Mèche TS : {prix(crt.ts_extreme)} (invalidé si le prix repasse au-delà)\n"
-            f"J'attends une cassure de structure en {s['ltf']} pendant une killzone (Londres 7h-10h, New York 12h-15h UTC).\n"
+            f"J'attends la cassure de structure en {s['ltf']} pour l'entrée.\n"
             f"{ligne_confluences(conf)}")
 
 
@@ -70,7 +70,8 @@ def message_entree(nom: str, s: dict, crt, ent, conf: dict, sortie: str = "tp") 
         ligne = f"Entrée : {prix(ent.prix)} (au marché)\n"
     note = note_signal(conf, ent)
     niveaux = f"\nNiveau touché : {', '.join(conf['_niveaux'])}" if conf.get("_niveaux") else ""
-    return (f"{icone} {crt.nom_sens} {nom} — CRT {s['htf']} / entrée {s['ltf']} — note {note}\n{ligne}"
+    via = f" ({s['nom']})" if s.get("nom") else ""
+    return (f"{icone} {crt.nom_sens} {nom} — CRT {s['htf']} / entrée {s['ltf']}{via} — note {note}\n{ligne}"
             f"SL : {prix(ent.sl)}\nTP : {prix(ent.tp)} ({ent.tp_nom}) — R:R {ent.rr_tp:.1f}\n"
             f"{ligne_confluences(conf, ent)}{niveaux}")
 
@@ -104,6 +105,7 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
     for nom, code in marches.items():
         for s in cfg["setups"]:
             hu, lu = s["htf"], s["ltf"]
+            cfg_s = _fusion(cfg, s.get("reglages", {}))          # réglages propres à ce déclencheur
             if (code, hu) not in data or (code, lu) not in data:
                 continue
             htf = terminees(aligner(data[(code, hu)], hu), hu, maintenant)
@@ -117,15 +119,15 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
                 sup = terminees(aligner(data[(code, su)], su), su, maintenant)
             else:
                 sup = None
-            ch, cl = ContexteHtf(htf, cfg, hu, sup), ContexteLtf(ltf, cfg, lu)
-            spread = spread_pour(code, cfg, cl)
+            ch, cl = ContexteHtf(htf, cfg_s, hu, sup), ContexteLtf(ltf, cfg_s, lu)
+            spread = spread_pour(code, cfg_s, cl)
             # les TS encore « vivantes » : la dernière bougie htf terminée et celles dont la fenêtre court encore
-            for i in range(max(1, len(htf) - 2 - cfg["entree"]["fenetre"]), len(htf)):
-                crt = detecter_crt(htf, i, cfg, ch.atr, hu)
+            for i in range(max(1, len(htf) - 2 - cfg_s["entree"]["fenetre"]), len(htf)):
+                crt = detecter_crt(htf, i, cfg_s, ch.atr, hu)
                 if crt is None:
                     continue
                 conf = confluences(crt, ch)
-                if not (filtres_ok(conf, cfg["filtres"]["obligatoires"]) and regles_htf_ok(conf, cfg)):
+                if not (filtres_ok(conf, cfg_s["filtres"]["obligatoires"]) and regles_htf_ok(conf, cfg_s)):
                     continue
                 cle = f"{code}|{hu}>{lu}|{crt.epoch_ts}"
                 ts_recente = maintenant - (crt.epoch_ts + GRAN[hu]) < GRAN[hu]
@@ -135,13 +137,13 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
                     produits.append(msg)
                     if envoyer and not premier:
                         _envoyer_graphique(cfg, ltf, crt, None, msg, f"{nom} — CRT {hu} formé ({crt.nom_sens})")
-                ent, raison = chercher_entree(crt, cl, cfg, spread)
+                ent, raison = chercher_entree(crt, cl, cfg_s, spread)
                 if ent is None or f"{cle}|entree" in envoyes:
                     continue
                 envoyes[f"{cle}|entree"] = maintenant
                 # pas d'entrée périmée (GitHub ne passe que toutes les 15 min environ)
                 recente = maintenant - (ent.epoch + GRAN[lu]) < max(2 * GRAN[lu], 1800)
-                msg = message_entree(nom, s, crt, ent, conf, cfg["gestion"]["sortie"])
+                msg = message_entree(nom, s, crt, ent, conf, cfg_s["gestion"]["sortie"])
                 produits.append(msg)
                 if envoyer and not premier and recente:
                     _envoyer_graphique(cfg, ltf, crt, ent, msg, f"{crt.nom_sens} {nom} — CRT {hu} / entrée {lu}")
