@@ -1,10 +1,10 @@
 /*
-  Horloge du bot CRT sur Cloudflare Workers (gratuit, sans carte, PC éteint).
+  Horloge (facultative) du bot de signaux CRT sur Cloudflare Workers (gratuit, sans carte, PC éteint).
 
   Deriv refuse les connexions venant des serveurs de Cloudflare, et GitHub lance ses passages programmés de façon
   irrégulière. Ce worker sert donc seulement d'horloge fiable : toutes les 5 minutes (à :01 :06 :11 … juste après
   la clôture des bougies M15 et H1), il demande à GitHub un passage du bot (workflow « signaux »). C'est GitHub qui
-  analyse le marché, lit tes commandes Telegram et passe les ordres sur le compte démo.
+  analyse le marché et t'envoie les signaux sur Telegram.
 
   Secrets (Cloudflare > Settings > Variables and Secrets) :
     GITHUB_TOKEN     = jeton GitHub « fine-grained », droit Actions en lecture et écriture sur le dépôt CRT

@@ -83,39 +83,15 @@ python -m unittest discover tests
 
 ---
 
-## Trading automatique sur un compte démo (sans MT5, PC éteint)
+## Signaux à l'heure (facultatif) : horloge Cloudflare
 
-Comme Trenbot : **Cloudflare** sert d'horloge, **GitHub** fait le travail, tu pilotes depuis **Telegram**.
+GitHub lance ses passages programmés de façon irrégulière (parfois 15 à 30 minutes de retard). Comme pour Trenbot,
+un worker Cloudflare peut servir d'horloge et réveiller le bot toutes les 5 minutes :
 
-- Toutes les 5 minutes, Cloudflare réveille GitHub. GitHub analyse l'or, envoie les signaux, lit tes commandes et passe
-  les ordres sur ton **compte démo Deriv** (contrats *multipliers* sur l'or, avec SL et TP gérés par Deriv).
-- Commandes, depuis ta discussion avec le bot : **`/demarrer`**, **`/arreter`**, **`/etat`** (réponse en 5 minutes au plus).
-  Arrêté au premier lancement ; les signaux émis avant `/demarrer` ne sont jamais pris.
-- Taille : perte au SL = **1 %** du solde (`execution.risque_pct`). Mise et multiplicateur sont calculés pour que le SL
-  et le TP tombent sur les niveaux de la stratégie (vérifié sur les devis réels de Deriv, commission comprise).
-- Entrée au marché : prise si le signal a moins de 30 minutes et que le prix n'est pas parti de plus de 0,5 R.
-- Ordre limite (imbalance) : Deriv n'en propose pas sur les multipliers ; le bot surveille les bougies M1 et entre dès
-  que le prix touche le niveau. Annulé si le prix atteint d'abord le milieu du range, ou à l'expiration.
-- Tu reçois un message à chaque position prise ou sautée (avec la raison), et à chaque fermeture (TP / SL, résultat, solde).
-- **Sécurité** : le bot n'accepte qu'une connexion *démo* de Deriv. Il refuse de se lancer sur un compte réel.
-- Limite des multipliers : même au plus petit multiplicateur (x100), Deriv coupe la position si l'or bouge d'environ
-  1 % contre toi. Les signaux dont le SL est plus loin sont sautés (environ 1 sur 6 au backtest).
-
-### Mise en place
-
-1. **Un bot Telegram rien que pour le CRT** (@BotFather → `/newbot`). Ne réutilise pas celui de TrenBot : deux robots
-   ne peuvent pas lire les commandes d'un même bot. Ouvre-le, appuie sur **Démarrer**, et récupère ton identifiant
-   de discussion (`https://api.telegram.org/bot<JETON>/getUpdates`, nombre après `"chat":{"id":`).
-2. **Deriv** : dans ton espace Deriv, crée (ou vérifie) ton **compte démo Options**. Sur **developers.deriv.com**,
-   enregistre une application (tu obtiens un **App ID**), puis crée un **jeton personnel** (PAT) avec le droit **trade**.
-3. **GitHub** (dépôt CRT → Settings → Secrets and variables → Actions) : `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`,
-   `DERIV_TOKEN` (le jeton personnel), `DERIV_APP_ID`. Si tu as plusieurs comptes démo : `DERIV_COMPTE` (son identifiant).
-4. **Cloudflare** (dash.cloudflare.com → Workers & Pages → Create → Worker, nom `crt-horloge`) : colle
-   `cloudflare/worker.js`, **Deploy**. Secrets : `GITHUB_TOKEN` (jeton GitHub *fine-grained*, dépôt CRT, droit
-   **Actions : lecture et écriture**), `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`. Déclencheur Cron : `1-59/5 * * * *`.
-5. **Essai** : ouvre `https://crt-horloge.<ton-sous-domaine>.workers.dev/test?cle=<TELEGRAM_CHAT_ID>`. Tu dois recevoir
-   « Horloge CRT branchée ». Puis envoie **`/etat`** au bot : il doit afficher ton compte démo et son solde.
-6. Envoie **`/demarrer`**.
+1. dash.cloudflare.com → Workers & Pages → Create → Worker, nom `crt-horloge` ; colle `cloudflare/worker.js`, **Deploy**.
+2. Secrets : `GITHUB_TOKEN` (jeton GitHub *fine-grained*, dépôt CRT, droit **Actions : lecture et écriture**),
+   `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`. Déclencheur Cron : `1-59/5 * * * *`.
+3. Essai : `https://crt-horloge.<ton-sous-domaine>.workers.dev/test?cle=<TELEGRAM_CHAT_ID>`.
 
 ## Backtest
 
@@ -168,9 +144,7 @@ crt/data.py          bougies Deriv (API publique, aucun compte)
 crt/backtest.py      backtest et comparaison de variantes
 crt/graphique.py     graphique d'un signal
 crt/notifier.py      envoi Telegram (texte et photo)
-crt/execution.py     ordres sur le compte démo Deriv (multipliers), calcul de la mise et du SL / TP
-crt/automate.py      commandes Telegram, exécution des signaux, ordres limites, suivi des positions
-cloudflare/worker.js horloge : réveille GitHub toutes les 5 minutes
+cloudflare/worker.js horloge facultative : réveille GitHub toutes les 5 minutes
 crt/config.py        réglages par défaut
 ```
 
