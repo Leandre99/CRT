@@ -61,9 +61,9 @@ class TaillePosition(unittest.TestCase):
         self.assertAlmostEqual(p["stop_loss"], 100, delta=0.5)
         self.assertLessEqual(p["stop_loss"], p["mise"])               # le SL arrive avant la coupure de Deriv
         self.assertIn(p["multiplicateur"], (100, 200, 300, 500, 800))
-        self.assertAlmostEqual(p["take_profit"], 200, delta=1)        # 40 $ de gain pour 20 $ de risque
-        # perte réelle au SL = mise x multiplicateur x écart / prix
-        self.assertAlmostEqual(p["mise"] * p["multiplicateur"] * 20 / 3650, 100, delta=0.5)
+        self.assertAlmostEqual(p["take_profit"], 200, delta=3)        # 40 $ de gain pour 20 $ de risque, moins la commission
+        # perte réelle au SL = mise x multiplicateur x (écart / prix + commission)
+        self.assertAlmostEqual(p["mise"] * p["multiplicateur"] * (20 / 3650 + 0.00012), 100, delta=0.5)
 
     def test_sl_trop_loin_refuse(self):
         with self.assertRaises(ErreurDeriv):

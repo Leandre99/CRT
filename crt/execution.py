@@ -22,6 +22,7 @@ REST = "https://api.derivws.com"
 SYMBOLE = "frxXAUUSD"
 MULTIPLICATEURS = (100, 200, 300, 500, 800)       # proposés par Deriv sur l'or (vérifié le 10/12/2026)
 MISE_MIN, MISE_MAX = 1.0, 2000.0
+COMMISSION = 0.00012                               # 0,012 % de mise x multiplicateur (mesuré sur Deriv le 10/12/2026)
 
 
 class ErreurDeriv(Exception):
@@ -31,30 +32,34 @@ class ErreurDeriv(Exception):
 # ------------------------------------------------------------------ calcul de la position (sans réseau)
 def taille_position(sens: int, spot: float, sl: float, tp: float, risque: float,
                     multiplicateurs=MULTIPLICATEURS, mise_min: float = MISE_MIN, mise_max: float = MISE_MAX,
-                    marge: float = 0.95) -> dict:
+                    marge: float = 0.95, commission: float = COMMISSION) -> dict:
     """Multiplicateur, mise et montants SL / TP pour perdre `risque` au SL et viser le TP.
-    sens : +1 achat (MULTUP), -1 vente (MULTDOWN). Lève ErreurDeriv avec la raison si c'est impossible."""
+    sens : +1 achat (MULTUP), -1 vente (MULTDOWN). Lève ErreurDeriv avec la raison si c'est impossible.
+    Deriv compte : résultat = mise x multiplicateur x (variation / prix d'entrée) - mise x multiplicateur x commission,
+    et coupe la position quand la perte atteint la mise."""
     d = (spot - sl) * sens
     gain = (tp - spot) * sens
     if d <= 0:
         raise ErreurDeriv("le prix a déjà dépassé le SL")
     if gain <= 0:
         raise ErreurDeriv("le prix a déjà dépassé le TP")
-    # perte = mise * m * écart / spot ; la position est coupée quand la perte atteint la mise (écart = spot / m)
-    possibles = [m for m in multiplicateurs if m * d <= marge * spot]
+    perte_unitaire = d / spot + commission              # perte au SL pour 1 $ de mise x 1 de multiplicateur
+    possibles = [m for m in multiplicateurs if m * perte_unitaire <= marge]
     if not possibles:
         raise ErreurDeriv(f"SL trop loin ({d:.2f}) : même avec le multiplicateur x{min(multiplicateurs)}, "
-                          f"Deriv couperait la position avant (au-delà de {marge * spot / min(multiplicateurs):.2f})")
-    for m in sorted(possibles, reverse=True):
-        mise = round(risque * spot / (m * d), 2)
+                          f"Deriv couperait la position avant")
+    for m in sorted(possibles, reverse=True):          # le plus grand multiplicateur = la plus petite mise
+        mise = round(risque / (m * perte_unitaire), 2)
         if mise_min <= mise <= mise_max:
             break
     else:
         m = max(possibles)
-        mise = round(risque * spot / (m * d), 2)
+        mise = round(risque / (m * perte_unitaire), 2)
         raise ErreurDeriv(f"mise de {mise:.2f} hors des limites de Deriv ({mise_min:g} à {mise_max:g})")
-    stop_loss = round(mise * m * d / spot, 2)
-    take_profit = round(mise * m * gain / spot, 2)
+    stop_loss = round(mise * m * perte_unitaire, 2)
+    take_profit = round(mise * m * (gain / spot - commission), 2)
+    if take_profit <= 0:
+        raise ErreurDeriv("TP trop proche : la commission mange tout le gain")
     if stop_loss > mise:
         raise ErreurDeriv("SL au-delà du seuil où Deriv coupe la position")
     return {"contrat": "MULTUP" if sens > 0 else "MULTDOWN", "multiplicateur": m, "mise": mise,
