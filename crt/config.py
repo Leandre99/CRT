@@ -115,6 +115,18 @@ DEFAUT: dict = {
 
     "backtest": {"jours": 730},
 
+    # Trading automatique sur un compte DÉMO Deriv (crt/automate.py), piloté par /demarrer, /arreter, /etat.
+    # Secrets : DERIV_TOKEN (jeton personnel avec le droit « trade »), DERIV_APP_ID, et au besoin DERIV_COMPTE.
+    "execution": {
+        "risque_pct": 1.0,            # perte au SL, en % du solde
+        "age_max_min": 30,            # un signal plus vieux n'est plus exécuté (minutes)
+        "ecart_max_r": 0.5,           # pas d'entrée si le prix est parti de plus de 0,5 R dans le sens du trade
+        "positions_max": 3,
+    },
+    "deriv_token": "",
+    "deriv_app_id": "",
+    "deriv_compte": "",
+
     "telegram_token": "",
     "telegram_chat_id": "",
     "alerte_setup": ["D1"],           # unités dont on annonce le CRT dès qu'il se forme (avant l'entrée)
@@ -135,7 +147,7 @@ def charger(fichier: Path | None = None, surcharges: dict | None = None) -> dict
         cfg = _fusion(cfg, json.loads(fichier.read_text(encoding="utf-8")))
     if surcharges:
         cfg = _fusion(cfg, surcharges)
-    for cle in ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID"):
+    for cle in ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID", "DERIV_TOKEN", "DERIV_APP_ID", "DERIV_COMPTE"):
         if os.environ.get(cle):
             cfg[cle.lower()] = os.environ[cle].strip()
     return cfg

@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 from crt import notifier
+from crt.automate import passage_auto
 from crt.backtest import aligner
 from crt.config import FICHIER, RACINE, _fusion, charger
 from crt.data import GRAN, recentes, regrouper, terminees
@@ -144,9 +145,44 @@ def passage(cfg: dict, etat: dict, envoyer: bool = True, maintenant: float | Non
                 recente = maintenant - (ent.epoch + GRAN[lu]) < max(2 * GRAN[lu], 1800)
                 msg = message_entree(nom, s, crt, ent, conf, cfg_s["gestion"]["sortie"])
                 produits.append(msg)
+                if not premier and recente:
+                    publier(etat, code, s, crt, ent, maintenant)     # pour le robot MT5 (mt5/CRTBot.mq5)
                 if envoyer and not premier and recente:
                     _envoyer_graphique(cfg, ltf, crt, ent, msg, f"{crt.nom_sens} {nom} — CRT {hu} / entrée {lu}")
     return produits
+
+
+# ------------------------------------------------------------------ signaux pour le robot MT5
+FICHIER_LIVE = RACINE / "live" / "signaux.csv"
+ENTETE_LIVE = "id;symbole;sens;type;prix;sl;tp;emis;expire;annule;setup"
+
+
+def publier(etat: dict, code: str, s: dict, crt, ent, maintenant: float) -> None:
+    """Ajoute un signal d'entrée à la liste lue par le robot MT5 (une ligne par CRT, jamais deux fois)."""
+    ident = f"{s['htf']}{s['ltf']}_{crt.epoch_ts}"
+    pub = etat.setdefault("publies", [])
+    if any(x["id"] == ident for x in pub):
+        return
+    # ordre limite : annulé si le prix atteint la première cible hors liquidité (en pratique le CRM) avant d'être pris
+    annule = next((v for n, v in ent.cibles if not n.startswith(("liquidité", "equal"))), ent.tp) if ent.limite else 0.0
+    pub.append({"id": ident, "symbole": code, "sens": "BUY" if crt.sens > 0 else "SELL",
+                "type": "LIMIT" if ent.limite else "MARKET", "prix": ent.prix, "sl": ent.sl, "tp": ent.tp,
+                "emis": int(ent.epoch + GRAN[s["ltf"]]), "expire": int(ent.expire or 0), "annule": annule,
+                "setup": f"CRT {s['htf']}/{s['ltf']}" + (f" {s['nom']}" if s.get("nom") else "")})
+
+
+def ecrire_live(etat: dict, maintenant: float | None = None) -> Path:
+    """Écrit live/signaux.csv : les signaux des 3 derniers jours, du plus ancien au plus récent."""
+    maintenant = time.time() if maintenant is None else maintenant
+    pub = [x for x in etat.get("publies", []) if x["emis"] >= maintenant - 3 * 86400]
+    etat["publies"] = pub
+    lignes = [ENTETE_LIVE]
+    for x in sorted(pub, key=lambda x: x["emis"]):
+        lignes.append(";".join([x["id"], x["symbole"], x["sens"], x["type"], f"{x['prix']:.5f}", f"{x['sl']:.5f}",
+                                f"{x['tp']:.5f}", str(x["emis"]), str(x["expire"]), f"{x['annule']:.5f}", x["setup"]]))
+    FICHIER_LIVE.parent.mkdir(exist_ok=True)
+    FICHIER_LIVE.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    return FICHIER_LIVE
 
 
 def _envoyer_graphique(cfg: dict, ltf, crt, ent, msg: str, titre: str) -> None:
@@ -198,6 +234,8 @@ def main() -> None:
     if a.passage:
         etat = charger_etat()
         msgs = passage(cfg, etat)
+        ecrire_live(etat)
+        passage_auto(cfg, etat, lambda t: notifier.texte(cfg, t))   # trading démo (si DERIV_TOKEN est configuré)
         sauver_etat(etat)
         log.info("passage terminé : %d message(s)", len(msgs))
         return
@@ -206,6 +244,8 @@ def main() -> None:
         while True:
             try:
                 passage(cfg, etat)
+                ecrire_live(etat)
+                passage_auto(cfg, etat, lambda t: notifier.texte(cfg, t))
                 sauver_etat(etat)
             except Exception:  # noqa: BLE001
                 log.exception("erreur pendant le passage : nouvel essai dans une minute")
