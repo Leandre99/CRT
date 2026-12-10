@@ -1,10 +1,13 @@
-# Lance le bot de signaux CRT toutes les 15 minutes sur les serveurs de GitHub (gratuit pour un dépôt public).
-# Secrets à créer (Settings > Secrets and variables > Actions) : TELEGRAM_TOKEN et TELEGRAM_CHAT_ID.
+# Un passage du bot CRT : signaux Telegram, commandes /demarrer /arreter /etat, ordres sur le compte démo Deriv.
+# Réveillé toutes les 5 minutes par l'horloge Cloudflare (dossier cloudflare) ; le cron ci-dessous n'est qu'un secours
+# (GitHub le lance de façon irrégulière).
+# Secrets (Settings > Secrets and variables > Actions) : TELEGRAM_TOKEN, TELEGRAM_CHAT_ID,
+# et pour le trading automatique : DERIV_TOKEN, DERIV_APP_ID (DERIV_COMPTE facultatif).
 name: signaux
 
 on:
   schedule:
-    - cron: "4,19,34,49 * * * *"   # toutes les 15 min, juste après les clôtures H1 (GitHub peut décaler)
+    - cron: "4,19,34,49 * * * *"   # secours toutes les 15 min (GitHub peut décaler)
   workflow_dispatch:
     inputs:
       essai:
@@ -26,6 +29,9 @@ jobs:
     env:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      DERIV_TOKEN: ${{ secrets.DERIV_TOKEN }}
+      DERIV_APP_ID: ${{ secrets.DERIV_APP_ID }}
+      DERIV_COMPTE: ${{ secrets.DERIV_COMPTE }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
