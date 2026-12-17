@@ -1,0 +1,20 @@
+name: scalp-donnees
+on:
+  push:
+    branches: [scalp-donnees]
+    paths: [scalp/ticks.py, .github/workflows/scalp-donnees.yml]
+permissions:
+  contents: write
+jobs:
+  ticks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install websockets pandas
+      - run: cd scalp && python ticks.py 72 frxXAUUSD frxEURUSD frxGBPUSD R_75 R_100 1HZ100V 1HZ75V stpRNG R_10
+      - run: |
+          git config user.name "crt-bot"; git config user.email "crt-bot@users.noreply.github.com"
+          gzip -f scalp/*.csv; git add scalp/*.csv.gz; git commit -m "ticks pour test scalping"; git push
